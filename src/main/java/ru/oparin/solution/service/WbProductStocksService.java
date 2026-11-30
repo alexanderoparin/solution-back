@@ -44,6 +44,7 @@ public class WbProductStocksService {
     private final WbStocksApiClient stocksApiClient;
     private final WbProductStockRepository stockRepository;
     private final WbProductBarcodeRepository barcodeRepository;
+    private final WbWarehouseService warehouseService;
 
     /**
      * self-proxy, чтобы вызовы @Transactional методов не обходили Spring proxy
@@ -208,6 +209,7 @@ public class WbProductStocksService {
     }
 
     private void createNewStock(Long nmId, Long warehouseId, String barcode, Long stockCount, Cabinet cabinet) {
+        ensureWarehouseForStock(warehouseId);
         WbProductStock stock = WbProductStock.builder()
                 .nmId(nmId)
                 .cabinet(cabinet)
@@ -216,6 +218,20 @@ public class WbProductStocksService {
                 .amount(stockCount.intValue())
                 .build();
         stockRepository.save(stock);
+    }
+
+    /**
+     * FK на {@code wb_warehouses}: если склада ещё нет в справочнике — создаём заглушку.
+     */
+    private void ensureWarehouseForStock(Long warehouseId) {
+        if (warehouseId == null) {
+            return;
+        }
+        if (warehouseId > Integer.MAX_VALUE || warehouseId < Integer.MIN_VALUE) {
+            log.warn("warehouseId {} вне диапазона Integer, заглушку не создаём", warehouseId);
+            return;
+        }
+        warehouseService.ensureWarehouseExists(warehouseId.intValue());
     }
 
     /**

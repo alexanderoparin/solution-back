@@ -2,6 +2,7 @@ package ru.oparin.solution.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.oparin.solution.dto.wb.WbWarehouseResponse;
@@ -20,7 +21,48 @@ import java.util.stream.Collectors;
 @Slf4j
 public class WbWarehouseService {
 
+    private static final String UNKNOWN_WAREHOUSE_NAME_PREFIX = "Неизвестный склад ";
+    private static final String UNKNOWN_WAREHOUSE_ADDRESS = "Некий адрес";
+
     private final WbWarehouseRepository warehouseRepository;
+
+    /**
+     * Гарантирует запись в справочнике для {@code warehouseId} из остатков WB.
+     * Если склада нет — создаёт заглушку «Неизвестный склад N» (N — следующий свободный номер).
+     * Позже синк {@link #saveOrUpdateWarehouses} обновит name/address, если WB пришлёт этот id.
+     *
+     * @param warehouseId id склада (officeId из stocks API)
+     */
+    @Transactional
+    public synchronized void ensureWarehouseExists(Integer warehouseId) {
+        if (warehouseId == null) {
+            return;
+        }
+        if (warehouseRepository.existsById(warehouseId)) {
+            return;
+        }
+        int nextNumber = warehouseRepository.findMaxUnknownWarehouseNumber() + 1;
+        WbWarehouse placeholder = WbWarehouse.builder()
+                .id(warehouseId)
+                .name(UNKNOWN_WAREHOUSE_NAME_PREFIX + nextNumber)
+                .address(UNKNOWN_WAREHOUSE_ADDRESS)
+                .onFire(false)
+                .build();
+        try {
+            warehouseRepository.saveAndFlush(placeholder);
+            log.info(
+                    "Создан склад-заглушка: id={}, name={} (ожидаем имя из синхронизации складов WB)",
+                    warehouseId,
+                    placeholder.getName()
+            );
+        } catch (DataIntegrityViolationException e) {
+            if (warehouseRepository.existsById(warehouseId)) {
+                log.debug("Склад id={} уже создан параллельно", warehouseId);
+                return;
+            }
+            throw e;
+        }
+    }
 
     /**
      * Сохраняет или обновляет список складов WB.
