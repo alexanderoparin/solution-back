@@ -8,7 +8,6 @@ import ru.oparin.solution.model.Cabinet;
 import ru.oparin.solution.model.CabinetTokenType;
 import ru.oparin.solution.model.WbApiEvent;
 import ru.oparin.solution.model.WbApiEventType;
-import ru.oparin.solution.service.CabinetIntegrationMirrorService;
 import ru.oparin.solution.service.events.WbApiEventExecutors;
 import ru.oparin.solution.service.events.WbApiEventWriter;
 import ru.oparin.solution.service.events.payload.WbItemRatingSyncStepPayload;
@@ -29,7 +28,6 @@ public class WbSidecarEventEnqueue {
     private static final int PRIORITY = 84;
 
     private final WbApiEventWriter writer;
-    private final CabinetIntegrationMirrorService cabinetIntegrationMirrorService;
 
     /**
      * Первый шаг item-rating sync (BASIC-токен пропускается).
@@ -41,7 +39,7 @@ public class WbSidecarEventEnqueue {
             log.debug("WB API item-rating sync уже существует (dedupKey={}), создание пропущено", cabinetDedupKey);
             return;
         }
-        Cabinet cabinet = requireCabinetWithTokenOverlay(cabinetId);
+        Cabinet cabinet = writer.requireCabinetWithTokenOverlay(cabinetId);
         if (!CabinetTokenType.effective(cabinet.getTokenType()).supportsItemRating()) {
             log.debug("Пропуск item-rating sync: cabinetId={}, tokenType={}",
                     cabinetId, CabinetTokenType.effective(cabinet.getTokenType()));
@@ -67,7 +65,7 @@ public class WbSidecarEventEnqueue {
             WbItemRatingSyncStepPayload payload,
             String triggerSource
     ) {
-        Cabinet cabinet = requireCabinetWithTokenOverlay(cabinetId);
+        Cabinet cabinet = writer.requireCabinetWithTokenOverlay(cabinetId);
         if (!CabinetTokenType.effective(cabinet.getTokenType()).supportsItemRating()) {
             log.debug("Пропуск следующего шага item-rating: cabinetId={}, tokenType={}",
                     cabinetId, CabinetTokenType.effective(cabinet.getTokenType()));
@@ -83,16 +81,6 @@ public class WbSidecarEventEnqueue {
                 + payload.syncStartedAt() + ":"
                 + payload.offset();
         enqueueItemRatingStepEvent(cabinet, payload, triggerSource, nextAttemptAt, PRIORITY, stepDedupKey);
-    }
-
-    /**
-     * Кабинет с overlay credentials/tokenType из cabinet_integrations
-     * ({@code tokenType} на сущности — {@code @Transient}, без overlay всегда BASIC).
-     */
-    private Cabinet requireCabinetWithTokenOverlay(Long cabinetId) {
-        Cabinet cabinet = writer.requireCabinet(cabinetId);
-        cabinetIntegrationMirrorService.overlayOntoCabinet(cabinet);
-        return cabinet;
     }
 
     /**

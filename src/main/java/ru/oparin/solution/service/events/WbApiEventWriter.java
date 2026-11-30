@@ -49,11 +49,25 @@ public class WbApiEventWriter {
     }
 
     /**
-     * Кабинет по id или ошибка, если не найден.
+     * Кабинет по id с overlay credentials/{@code tokenType} из {@code cabinet_integrations}.
+     * Без overlay {@code tokenType} на сущности — дефолт {@link CabinetTokenType#BASIC}
+     * ({@code @Transient}, в таблице cabinets не хранится).
      */
     public Cabinet requireCabinet(Long cabinetId) {
-        return cabinetRepository.findById(cabinetId)
+        Cabinet cabinet = cabinetRepository.findById(cabinetId)
                 .orElseThrow(() -> new IllegalArgumentException("Кабинет не найден: " + cabinetId));
+        cabinetIntegrationMirrorService.overlayOntoCabinet(cabinet);
+        return cabinet;
+    }
+
+    /**
+     * То же, что {@link #requireCabinet(Long)} — явное имя для мест, где важен {@code tokenType}.
+     *
+     * @param cabinetId идентификатор кабинета
+     * @return кабинет с заполненным tokenType
+     */
+    public Cabinet requireCabinetWithTokenOverlay(Long cabinetId) {
+        return requireCabinet(cabinetId);
     }
 
     /**

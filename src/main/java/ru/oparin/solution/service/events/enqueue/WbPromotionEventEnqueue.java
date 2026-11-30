@@ -125,9 +125,9 @@ public class WbPromotionEventEnqueue {
             List<Long> campaignIds,
             String triggerSource
     ) {
-        Cabinet cabinet = writer.requireCabinet(cabinetId);
+        Cabinet cabinet = writer.requireCabinetWithTokenOverlay(cabinetId);
         int size = promotionCampaignSyncService.getCampaignsBatchSize(
-                cabinet.getTokenType() != null ? cabinet.getTokenType() : CabinetTokenType.BASIC);
+                CabinetTokenType.effective(cabinet.getTokenType()));
         for (int i = 0, batchIndex = 0; i < campaignIds.size(); i += size, batchIndex++) {
             int end = Math.min(i + size, campaignIds.size());
             List<Long> batch = campaignIds.subList(i, end);
@@ -170,9 +170,9 @@ public class WbPromotionEventEnqueue {
         )) {
             return;
         }
-        Cabinet cabinet = writer.requireCabinet(cabinetId);
+        Cabinet cabinet = writer.requireCabinetWithTokenOverlay(cabinetId);
         int statBatchSize = promotionCampaignSyncService.getStatisticsBatchSize(
-                cabinet.getTokenType() != null ? cabinet.getTokenType() : CabinetTokenType.BASIC);
+                CabinetTokenType.effective(cabinet.getTokenType()));
         int batchIndex = 0;
         for (StatisticsSyncIdGroup group : groups) {
             int priority = statsBatchPriority(group.rank());
@@ -238,9 +238,9 @@ public class WbPromotionEventEnqueue {
         )) {
             return;
         }
-        Cabinet cabinet = writer.requireCabinet(cabinetId);
+        Cabinet cabinet = writer.requireCabinetWithTokenOverlay(cabinetId);
         int batchSize = promotionCampaignSyncService.getNormqueryCampaignsBatchSize(
-                cabinet.getTokenType() != null ? cabinet.getTokenType() : CabinetTokenType.BASIC);
+                CabinetTokenType.effective(cabinet.getTokenType()));
         WbMainStepPayload payload = WbMainStepPayload.builder()
                 .dateFrom(dateFrom)
                 .dateTo(dateTo)

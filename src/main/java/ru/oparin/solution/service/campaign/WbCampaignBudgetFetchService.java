@@ -8,6 +8,7 @@ import ru.oparin.solution.model.Cabinet;
 import ru.oparin.solution.model.CabinetTokenType;
 import ru.oparin.solution.model.WbApiEventType;
 import ru.oparin.solution.model.WbCampaignManagementState;
+import ru.oparin.solution.service.CabinetIntegrationMirrorService;
 import ru.oparin.solution.service.wb.WbPromotionApiClient;
 
 import java.time.LocalDate;
@@ -31,6 +32,7 @@ public class WbCampaignBudgetFetchService {
     private final WbCabinetBudgetPollCoordinator budgetPollCoordinator;
     private final WbCampaignBudgetPollEligibility pollEligibility;
     private final WbCampaignStartBudgetGuard startBudgetGuard;
+    private final CabinetIntegrationMirrorService cabinetIntegrationMirrorService;
 
     /**
      * Возвращает бюджет кампании: из кэша состояния, если лимит не позволяет запрос, иначе — свежий ответ WB.
@@ -64,7 +66,7 @@ public class WbCampaignBudgetFetchService {
         if (cabinet.getApiKey() == null || cabinet.getApiKey().isBlank()) {
             return Optional.empty();
         }
-        CabinetTokenType tokenType = cabinet.getTokenType() != null ? cabinet.getTokenType() : CabinetTokenType.BASIC;
+        CabinetTokenType tokenType = resolveTokenType(cabinet);
         if (state != null && pollEligibility.isSlotBudgetCapPaused(
                 state, advertId, cabinet.getId(), ZonedDateTime.now(ZONE))) {
             return cachedBudget(state);
@@ -238,5 +240,13 @@ public class WbCampaignBudgetFetchService {
         }
         LocalDate cacheDay = state.getLastBudgetCheckedAt().atZone(ZONE).toLocalDate();
         return !cacheDay.equals(LocalDate.now(ZONE));
+    }
+
+    /**
+     * {@code tokenType} — transient; без overlay из integrations остаётся BASIC.
+     */
+    private CabinetTokenType resolveTokenType(Cabinet cabinet) {
+        cabinetIntegrationMirrorService.overlayOntoCabinet(cabinet);
+        return CabinetTokenType.effective(cabinet.getTokenType());
     }
 }

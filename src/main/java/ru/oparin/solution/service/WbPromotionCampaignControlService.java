@@ -42,6 +42,7 @@ public class WbPromotionCampaignControlService {
     private final WbPromotionCampaignControlWriteService promotionControlWriteService;
     private final WbPromotionApiClient promotionApiClient;
     private final WbPromotionCampaignSyncService promotionCampaignSyncService;
+    private final CabinetIntegrationMirrorService cabinetIntegrationMirrorService;
 
     /**
      * Ставит в очередь запуск кампании (ручное управление / UI).
@@ -257,9 +258,7 @@ public class WbPromotionCampaignControlService {
     }
 
     private void checkRateLimit(Cabinet cabinet, WbApiEventType eventType) {
-        CabinetTokenType tokenType = cabinet.getTokenType() != null
-                ? cabinet.getTokenType()
-                : CabinetTokenType.BASIC;
+        CabinetTokenType tokenType = resolveTokenType(cabinet);
         long seconds = rateLimitService.secondsUntilAvailable(cabinet.getId(), eventType, tokenType);
         if (seconds > 0) {
             throw new CampaignControlRateLimitException(seconds);
@@ -267,7 +266,15 @@ public class WbPromotionCampaignControlService {
     }
 
     private boolean usesDirectScheduleControl(Cabinet cabinet) {
-        return CabinetTokenType.effective(cabinet.getTokenType()) == CabinetTokenType.PERSONAL;
+        return resolveTokenType(cabinet) == CabinetTokenType.PERSONAL;
+    }
+
+    /**
+     * {@code tokenType} — transient; без overlay из integrations остаётся BASIC.
+     */
+    private CabinetTokenType resolveTokenType(Cabinet cabinet) {
+        cabinetIntegrationMirrorService.overlayOntoCabinet(cabinet);
+        return CabinetTokenType.effective(cabinet.getTokenType());
     }
 
     private void applyStartOnWb(Cabinet cabinet, Long advertId) {

@@ -24,6 +24,7 @@ public class WbCabinetCurrencyService {
 
     private final CabinetService cabinetService;
     private final WbPromotionApiClient promotionApiClient;
+    private final CabinetIntegrationMirrorService cabinetIntegrationMirrorService;
 
     /**
      * Обновляет {@link Cabinet#getCurrency()} из WB API, если удалось получить код.
@@ -76,6 +77,7 @@ public class WbCabinetCurrencyService {
     }
 
     private String resolveCurrencyCode(Cabinet cabinet) {
+        cabinetIntegrationMirrorService.overlayOntoCabinet(cabinet);
         CabinetTokenType tokenType = CabinetTokenType.effective(cabinet.getTokenType());
         if (tokenType.supportsPromotionConfig()) {
             try {

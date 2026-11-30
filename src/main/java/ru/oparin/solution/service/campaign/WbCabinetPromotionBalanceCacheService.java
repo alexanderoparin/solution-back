@@ -14,6 +14,7 @@ import ru.oparin.solution.model.CabinetTokenType;
 import ru.oparin.solution.model.WbApiEventType;
 import ru.oparin.solution.model.WbCabinetPromotionBalanceCache;
 import ru.oparin.solution.repository.WbCabinetPromotionBalanceCacheRepository;
+import ru.oparin.solution.service.CabinetIntegrationMirrorService;
 import ru.oparin.solution.service.CabinetService;
 import ru.oparin.solution.service.WbCabinetCurrencyService;
 import ru.oparin.solution.service.events.WbEventRateLimitService;
@@ -38,6 +39,7 @@ public class WbCabinetPromotionBalanceCacheService {
     private final WbPromotionApiClient promotionApiClient;
     private final WbEventRateLimitService rateLimitService;
     private final WbCabinetCurrencyService cabinetCurrencyService;
+    private final CabinetIntegrationMirrorService cabinetIntegrationMirrorService;
 
     /**
      * Без readOnly: при пустом кэше идёт запрос в WB и результат сохраняется в БД.
@@ -71,7 +73,7 @@ public class WbCabinetPromotionBalanceCacheService {
             return;
         }
         Long cabinetId = cabinet.getId();
-        CabinetTokenType tokenType = cabinet.getTokenType() != null ? cabinet.getTokenType() : CabinetTokenType.BASIC;
+        CabinetTokenType tokenType = resolveTokenType(cabinet);
         Optional<WbCabinetPromotionBalanceCache> cached = cacheRepository.findById(cabinetId);
         if (cached.isPresent() && isCacheFresh(cached.get(), tokenType)) {
             return;
@@ -115,7 +117,7 @@ public class WbCabinetPromotionBalanceCacheService {
         }
 
         Optional<WbCabinetPromotionBalanceCache> cached = cacheRepository.findById(cabinetId);
-        CabinetTokenType tokenType = cabinet.getTokenType() != null ? cabinet.getTokenType() : CabinetTokenType.BASIC;
+        CabinetTokenType tokenType = resolveTokenType(cabinet);
 
         if (!forceRefresh && cached.isPresent()) {
             boolean stale = !isCacheFresh(cached.get(), tokenType);
@@ -280,5 +282,13 @@ public class WbCabinetPromotionBalanceCacheService {
             return (seconds / 60) + " мин";
         }
         return seconds + " с";
+    }
+
+    /**
+     * {@code tokenType} — transient; без overlay из integrations остаётся BASIC.
+     */
+    private CabinetTokenType resolveTokenType(Cabinet cabinet) {
+        cabinetIntegrationMirrorService.overlayOntoCabinet(cabinet);
+        return CabinetTokenType.effective(cabinet.getTokenType());
     }
 }

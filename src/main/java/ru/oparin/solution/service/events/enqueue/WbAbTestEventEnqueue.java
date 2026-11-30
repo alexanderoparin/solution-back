@@ -54,8 +54,8 @@ public class WbAbTestEventEnqueue {
      */
     @Transactional
     public Long enqueueNextWbAbTestStartStep(Long cabinetId, WbAbTestStartPayload payload, String triggerSource) {
-        Cabinet cabinet = writer.requireCabinet(cabinetId);
-        CabinetTokenType tokenType = cabinet.getTokenType() != null ? cabinet.getTokenType() : CabinetTokenType.BASIC;
+        Cabinet cabinet = writer.requireCabinetWithTokenOverlay(cabinetId);
+        CabinetTokenType tokenType = CabinetTokenType.effective(cabinet.getTokenType());
         long delayMs = WbApiEventType.CONTENT_MEDIA_FILE.getRequestDelayMs(tokenType);
         LocalDateTime nextAttemptAt = LocalDateTime.now().plusNanos(delayMs * 1_000_000L);
         log.info(
