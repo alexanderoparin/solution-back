@@ -194,15 +194,17 @@ public class WbApiEventDispatcher {
 
     private String formatEventForLog(WbApiEvent event, int queueIndex, int queueTotal) {
         Long cabinetId = event.getCabinet() != null ? event.getCabinet().getId() : null;
-        Long nmId = extractNmId(event);
+        Set<Long> nmIds = extractNmIds(event);
         StringBuilder label = new StringBuilder();
         label.append("id=").append(event.getId());
         label.append(", type=").append(event.getEventType());
         if (cabinetId != null) {
             label.append(", cabinetId=").append(cabinetId);
         }
-        if (nmId != null) {
-            label.append(", nmId=").append(nmId);
+        if (nmIds.size() == 1) {
+            label.append(", nmId=").append(nmIds.iterator().next());
+        } else if (nmIds.size() > 1) {
+            label.append(", nmIds=").append(nmIds.size());
         }
         if (event.getDedupKey() != null) {
             label.append(", dedupKey=").append(event.getDedupKey());
@@ -242,39 +244,60 @@ public class WbApiEventDispatcher {
         Map<Long, Set<Long>> result = new HashMap<>();
         for (WbApiEvent event : events) {
             Long cabinetId = event.getCabinet() != null ? event.getCabinet().getId() : null;
-            Long nmId = extractNmId(event);
-            if (cabinetId == null || nmId == null) {
+            if (cabinetId == null) {
                 continue;
             }
-            result.computeIfAbsent(cabinetId, ignored -> new HashSet<>()).add(nmId);
+            Set<Long> nmIds = extractNmIds(event);
+            if (nmIds.isEmpty()) {
+                continue;
+            }
+            result.computeIfAbsent(cabinetId, ignored -> new HashSet<>()).addAll(nmIds);
         }
         return result;
     }
 
     private boolean isPriorityNmEvent(WbApiEvent event, Map<Long, Set<Long>> priorityNmIdsByCabinet) {
         Long cabinetId = event.getCabinet() != null ? event.getCabinet().getId() : null;
-        Long nmId = extractNmId(event);
-        if (cabinetId == null || nmId == null) {
+        if (cabinetId == null) {
             return false;
         }
-        return priorityNmIdsByCabinet.getOrDefault(cabinetId, Set.of()).contains(nmId);
+        Set<Long> priorityNmIds = priorityNmIdsByCabinet.getOrDefault(cabinetId, Set.of());
+        if (priorityNmIds.isEmpty()) {
+            return false;
+        }
+        for (Long nmId : extractNmIds(event)) {
+            if (priorityNmIds.contains(nmId)) {
+                return true;
+            }
+        }
+        return false;
     }
 
-    private Long extractNmId(WbApiEvent event) {
+    /**
+     * Артикулы из payload (воронка — батч или legacy один nmId; остатки — один nmId).
+     */
+    private Set<Long> extractNmIds(WbApiEvent event) {
         try {
             if (event.getEventType() == WbApiEventType.ANALYTICS_SALES_FUNNEL_NMID) {
-                WbAnalyticsSalesFunnelPayload payload = eventService.readPayload(event, WbAnalyticsSalesFunnelPayload.class);
-                return payload.nmId();
+                WbAnalyticsSalesFunnelPayload payload =
+                        eventService.readPayload(event, WbAnalyticsSalesFunnelPayload.class);
+                return new HashSet<>(payload.resolvedNmIds());
             }
             if (event.getEventType() == WbApiEventType.STOCKS_BY_NMID) {
                 WbStocksByNmIdPayload payload = eventService.readPayload(event, WbStocksByNmIdPayload.class);
-                return payload.nmId();
+                if (payload.nmId() != null) {
+                    return Set.of(payload.nmId());
+                }
             }
         } catch (Exception e) {
-            log.warn("Не удалось извлечь nmId из payload события id={}, type={}: {}",
-                    event.getId(), event.getEventType(), e.getMessage());
+            log.warn(
+                    "Не удалось извлечь nmId из payload события id={}, type={}: {}",
+                    event.getId(),
+                    event.getEventType(),
+                    e.getMessage()
+            );
         }
-        return null;
+        return Set.of();
     }
 
     @Scheduled(fixedDelayString = "${app.wb-events.stuck-check-delay-ms}")

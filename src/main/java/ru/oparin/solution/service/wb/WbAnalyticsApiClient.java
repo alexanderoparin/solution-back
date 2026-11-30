@@ -111,44 +111,74 @@ public class WbAnalyticsApiClient extends AbstractWbApiClient {
     }
 
     /**
-     * Получение аналитики воронки продаж по карточке товара.
+     * Получение аналитики воронки продаж по одной карточке.
      */
     public WbSaleFunnelResponse getSaleFunnelProduct(String apiKey, Long nmId, String dateFrom, String dateTo) {
-        String fullUrl = WbApiEventType.ANALYTICS_SALES_FUNNEL_NMID.getDefaultUrl();
-        logWbApiCall(fullUrl, "воронка продаж по карточке", nmId);
+        return getSaleFunnelProducts(apiKey, List.of(nmId), dateFrom, dateTo);
+    }
 
-        LocalDate validatedFromDate = validateAndAdjustDateFrom(dateFrom, nmId);
-        LocalDate validatedToDate = validateAndAdjustDateTo(dateTo, nmId);
+    /**
+     * Получение аналитики воронки продаж по батчу артикулов (1…20 nmId за запрос).
+     *
+     * @param apiKey API-ключ
+     * @param nmIds артикулы WB
+     * @param dateFrom начало периода (yyyy-MM-dd)
+     * @param dateTo конец периода (yyyy-MM-dd)
+     * @return суточные метрики по всем вернувшимся артикулам
+     */
+    public WbSaleFunnelResponse getSaleFunnelProducts(
+            String apiKey,
+            List<Long> nmIds,
+            String dateFrom,
+            String dateTo
+    ) {
+        if (nmIds == null || nmIds.isEmpty()) {
+            throw new IllegalArgumentException("nmIds не может быть пустым");
+        }
+        if (nmIds.size() > 20) {
+            throw new IllegalArgumentException("nmIds: максимум 20 артикулов за запрос, передано " + nmIds.size());
+        }
+        String fullUrl = WbApiEventType.ANALYTICS_SALES_FUNNEL_NMID.getDefaultUrl();
+        String nmLabel = nmIds.size() == 1 ? String.valueOf(nmIds.get(0)) : ("batch=" + nmIds.size());
+        if (nmIds.size() == 1) {
+            logWbApiCall(fullUrl, "воронка продаж", nmIds.get(0));
+        } else {
+            logWbApiCall(fullUrl, "воронка продаж (" + nmLabel + ")");
+        }
+
+        LocalDate validatedFromDate = validateAndAdjustDateFrom(dateFrom);
+        LocalDate validatedToDate = validateAndAdjustDateTo(dateTo);
         if (validatedFromDate.isAfter(validatedToDate)) {
-            // Весь запрошенный период старше разрешённого — обрезаем до последних 7 дней
             validatedToDate = LocalDate.now().minusDays(1);
             validatedFromDate = validatedToDate.minusDays(MAX_ANALYTICS_PERIOD_DAYS - 1);
-            log.warn("Период выходит за пределы допустимого API (макс. последние 7 дней). Обрезаем до {} - {} nmID={}",
-                    validatedFromDate, validatedToDate, nmId);
+            log.warn(
+                    "Период выходит за пределы допустимого API (макс. последние 7 дней). Обрезаем до {} - {} ({})",
+                    validatedFromDate,
+                    validatedToDate,
+                    nmLabel
+            );
         }
-        WbSaleFunnelHistoryRequest request = buildWbAnalyticsRequest(nmId, validatedFromDate, validatedToDate);
+        WbSaleFunnelHistoryRequest request = buildWbAnalyticsRequest(nmIds, validatedFromDate, validatedToDate);
         CabinetTokenType tokenType = tokenTypeResolver.resolveByApiKey(apiKey);
         int maxRetries429 = tokenType == CabinetTokenType.PERSONAL ? maxRetries429Personal : maxRetries429Basic;
         long retryDelayMs429 = WbApiEventType.ANALYTICS_SALES_FUNNEL_NMID.getRequestDelayMs(tokenType);
 
         try {
-            // Сначала даём executeWithRetry обрабатывать 429 (Too Many Requests),
-            // а поверх него — executeWithConnectionRetry для таймаутов/сетевых ошибок.
             ResponseEntity<String> response = executeWithConnectionRetry(
-                    "аналитика воронки продаж WB nmID=" + nmId,
+                    "аналитика воронки продаж WB " + nmLabel,
                     () -> executeWithRetry(
                             fullUrl,
                             apiKey,
                             request,
                             maxRetries429,
                             retryDelayMs429,
-                            "воронка продаж по карточке"
+                            "воронка продаж"
                     )
             );
-            return parseAnalyticsResponse(response, nmId);
+            return parseAnalyticsResponse(response, nmLabel);
         } catch (HttpClientErrorException e) {
             throwIf401ScopeNotAllowed(e);
-            logWbApiError("аналитика воронки продаж WB nmID=" + nmId, e);
+            logWbApiError("аналитика воронки продаж WB " + nmLabel, e);
             throw new RestClientException("Ошибка при получении аналитики воронки продаж: " + e.getMessage(), e);
         }
     }
@@ -157,94 +187,89 @@ public class WbAnalyticsApiClient extends AbstractWbApiClient {
      * API отдаёт данные максимум за последнюю неделю (7 дней).
      * Дата начала не может быть раньше (вчера − 6 дней).
      */
-    private LocalDate validateAndAdjustDateFrom(String dateFrom, Long nmId) {
+    private LocalDate validateAndAdjustDateFrom(String dateFrom) {
         LocalDate from = LocalDate.parse(dateFrom);
         LocalDate yesterday = LocalDate.now().minusDays(1);
-        LocalDate earliestAllowed = yesterday.minusDays(MAX_ANALYTICS_PERIOD_DAYS - 1); // 6 дней назад = 7 дней с вчера
+        LocalDate earliestAllowed = yesterday.minusDays(MAX_ANALYTICS_PERIOD_DAYS - 1);
         if (from.isBefore(earliestAllowed)) {
             return earliestAllowed;
         }
         return from;
     }
 
-    private LocalDate validateAndAdjustDateTo(String dateTo, Long nmId) {
+    private LocalDate validateAndAdjustDateTo(String dateTo) {
         LocalDate toDate = LocalDate.parse(dateTo);
-        // API позволяет получать данные максимум до вчера
         LocalDate yesterday = LocalDate.now().minusDays(1);
-        
         if (toDate.isAfter(yesterday)) {
-            log.warn("Дата окончания {} в будущем или сегодня, ограничиваем до вчера ({}) nmID={}", toDate, yesterday, nmId);
+            log.warn("Дата окончания {} в будущем или сегодня, ограничиваем до вчера ({})", toDate, yesterday);
             return yesterday;
         }
-        
         return toDate;
     }
 
-    private WbSaleFunnelHistoryRequest buildWbAnalyticsRequest(Long nmId, LocalDate fromDate, LocalDate toDate) {
-        // API позволяет получать данные максимум за неделю (7 дней включая обе даты)
-        // ChronoUnit.DAYS.between не включает обе даты, поэтому для 7 дней включая обе даты нужно daysBetween <= 6
+    private WbSaleFunnelHistoryRequest buildWbAnalyticsRequest(
+            List<Long> nmIds,
+            LocalDate fromDate,
+            LocalDate toDate
+    ) {
         long daysBetween = ChronoUnit.DAYS.between(fromDate, toDate);
-        
         if (daysBetween >= MAX_ANALYTICS_PERIOD_DAYS) {
-            log.warn("Период превышает {} дней ({} дней между датами), ограничиваем дату начала nmID={}", 
-                    MAX_ANALYTICS_PERIOD_DAYS, daysBetween, nmId);
-            // minusDays(6) даст 7 дней включая обе даты (например, с 1 по 7 января)
+            log.warn(
+                    "Период превышает {} дней ({} дней между датами), ограничиваем дату начала",
+                    MAX_ANALYTICS_PERIOD_DAYS,
+                    daysBetween
+            );
             fromDate = toDate.minusDays(MAX_ANALYTICS_PERIOD_DAYS - 1);
         }
-        
+
         WbSaleFunnelHistoryRequest.Period period = WbSaleFunnelHistoryRequest.Period.builder()
                 .start(fromDate.format(DateTimeFormatter.ISO_LOCAL_DATE))
                 .end(toDate.format(DateTimeFormatter.ISO_LOCAL_DATE))
                 .build();
-        
+
         return WbSaleFunnelHistoryRequest.builder()
                 .selectedPeriod(period)
-                .nmIds(List.of(nmId))
+                .nmIds(nmIds)
                 .skipDeletedNm(false)
                 .aggregationLevel("day")
                 .build();
     }
 
-    private WbSaleFunnelResponse parseAnalyticsResponse(ResponseEntity<String> response, Long nmId) {
+    private WbSaleFunnelResponse parseAnalyticsResponse(ResponseEntity<String> response, String nmLabel) {
         try {
             List<WbSaleFunnelHistoryResponse> historyResponses = objectMapper.readValue(
                     response.getBody(),
                     objectMapper.getTypeFactory().constructCollectionType(
-                            List.class, 
+                            List.class,
                             WbSaleFunnelHistoryResponse.class
                     )
             );
-            
-            return convertToWbSaleFunnelResponse(historyResponses, nmId);
-                    
+            return convertToWbSaleFunnelResponse(historyResponses);
         } catch (Exception e) {
-            log.error("Ошибка при парсинге ответа аналитики для nmID {}: {}", nmId, e.getMessage());
+            log.error("Ошибка при парсинге ответа аналитики ({}): {}", nmLabel, e.getMessage());
             throw new RestClientException("Ошибка при парсинге ответа аналитики: " + e.getMessage(), e);
         }
     }
 
-    private WbSaleFunnelResponse convertToWbSaleFunnelResponse(
-            List<WbSaleFunnelHistoryResponse> historyResponses, 
-            Long nmId
-    ) {
+    private WbSaleFunnelResponse convertToWbSaleFunnelResponse(List<WbSaleFunnelHistoryResponse> historyResponses) {
         List<WbSaleFunnelResponse.DailyData> dailyDataList = new ArrayList<>();
-        
+
         for (WbSaleFunnelHistoryResponse response : historyResponses) {
             if (response == null || response.getProduct() == null || response.getHistory() == null) {
                 continue;
             }
-            
-            if (!nmId.equals(response.getProduct().getNmId())) {
+            Long responseNmId = response.getProduct().getNmId();
+            if (responseNmId == null) {
                 continue;
             }
-            
+
             for (WbSaleFunnelHistoryResponse.HistoryItem item : response.getHistory()) {
                 if (item == null || item.getDate() == null) {
                     continue;
                 }
-                
+
                 WbSaleFunnelResponse.DailyData dailyData = WbSaleFunnelResponse.DailyData.builder()
-                        .nmId(response.getProduct().getNmId())
+                        .nmId(responseNmId)
                         .dt(item.getDate())
                         .openCardCount(item.getOpenCount())
                         .addToCartCount(item.getCartCount())
@@ -256,11 +281,11 @@ public class WbAnalyticsApiClient extends AbstractWbApiClient {
                         .addToCartConversion(item.getAddToCartConversion())
                         .cartToOrderConversion(item.getCartToOrderConversion())
                         .build();
-                
+
                 dailyDataList.add(dailyData);
             }
         }
-        
+
         return WbSaleFunnelResponse.builder()
                 .data(dailyDataList)
                 .build();

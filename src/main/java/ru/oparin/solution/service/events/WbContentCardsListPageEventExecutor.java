@@ -137,15 +137,13 @@ public class WbContentCardsListPageEventExecutor implements WbApiEventExecutor {
         if (payload.includeStocks()) {
             eventService.enqueueAllStocksByNmIdForCabinet(cabinetId, triggerSource);
         }
-        for (Long nmId : nmIds) {
-            eventService.enqueueAnalyticsSalesFunnelEvent(
-                    cabinetId,
-                    nmId,
-                    funnelStepPayload.dateFrom(),
-                    funnelStepPayload.dateTo(),
-                    payload.includeStocks(),
-                    triggerSource
-            );
-        }
+        eventService.enqueueAnalyticsSalesFunnelEvents(
+                cabinetId,
+                nmIds,
+                funnelStepPayload.dateFrom(),
+                funnelStepPayload.dateTo(),
+                payload.includeStocks(),
+                triggerSource
+        );
     }
 }

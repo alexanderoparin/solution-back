@@ -45,6 +45,7 @@ public enum WbApiEventType {
             "/api/advert/v4/fullstats",
             3_600L,
             20L),
+    /** Воронка продаж: до 20 nmId в одном запросе (см. payload nmIds). */
     ANALYTICS_SALES_FUNNEL_NMID(
             WbApiBaseUrl.ANALYTICS,
             "/api/analytics/v3/sales-funnel/products/history",

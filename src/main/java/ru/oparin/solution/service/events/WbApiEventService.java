@@ -130,6 +130,22 @@ public class WbApiEventService {
     }
 
     /**
+     * Воронка продаж: батчи до 20 nmId за событие / WB-запрос.
+     */
+    @Transactional
+    public void enqueueAnalyticsSalesFunnelEvents(
+            Long cabinetId,
+            List<Long> nmIds,
+            LocalDate dateFrom,
+            LocalDate dateTo,
+            boolean includeStocks,
+            String triggerSource
+    ) {
+        funnelEnqueue.enqueueAnalyticsSalesFunnelEvents(
+                cabinetId, nmIds, dateFrom, dateTo, includeStocks, triggerSource);
+    }
+
+    /**
      * Уровень запроса цен: одно событие prices+СПП.
      */
     @Transactional
