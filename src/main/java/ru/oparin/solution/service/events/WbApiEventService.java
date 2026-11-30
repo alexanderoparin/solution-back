@@ -166,6 +166,16 @@ public class WbApiEventService {
     }
 
     /**
+     * Sync списка РК (count + adverts, без fullstats).
+     *
+     * @return {@code true}, если событие создано
+     */
+    @Transactional
+    public boolean enqueueCampaignsListSync(Long cabinetId, String triggerSource) {
+        return promotionEnqueue.enqueueCampaignsListSync(cabinetId, triggerSource);
+    }
+
+    /**
      * Батчи advert_id для загрузки карточек РК.
      */
     @Transactional

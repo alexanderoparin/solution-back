@@ -59,7 +59,9 @@ public interface CabinetRepository extends JpaRepository<Cabinet, Long>, JpaSpec
     Optional<Cabinet> findByIdWithUser(@Param("id") Long id);
 
     /**
-     * WB-кабинеты с API-ключом и активным продавцом (для планировщика WB sync).
+     * WB-кабинеты с валидным API-ключом и активным продавцом (для планировщиков / bulk sync).
+     * Невалидные ключи ({@code cabinet_integrations.is_valid = false}) исключаются;
+     * {@code null} считается ещё не проверенным и допускается.
      */
     @Query("""
             SELECT c FROM Cabinet c JOIN FETCH c.user u
@@ -68,6 +70,7 @@ public interface CabinetRepository extends JpaRepository<Cabinet, Long>, JpaSpec
                 WHERE i.cabinetId = c.id
                   AND i.integrationType = ru.oparin.solution.model.CabinetIntegrationType.WB_API
                   AND i.credentialPrimary IS NOT NULL AND i.credentialPrimary <> ''
+                  AND (i.isValid IS NULL OR i.isValid = true)
             )
               AND u.isActive = true AND u.role = :role
               AND c.marketplaceType = ru.oparin.solution.model.MarketplaceType.WB
@@ -77,7 +80,8 @@ public interface CabinetRepository extends JpaRepository<Cabinet, Long>, JpaSpec
     List<Cabinet> findCabinetsWithApiKeyAndUser(@Param("role") Role role);
 
     /**
-     * Ozon-кабинеты с Client-Id + Api-Key и активным продавцом.
+     * Ozon-кабинеты с валидными Client-Id + Api-Key и активным продавцом.
+     * Невалидные credentials ({@code is_valid = false}) исключаются.
      */
     @Query("""
             SELECT c FROM Cabinet c JOIN FETCH c.user u
@@ -87,6 +91,7 @@ public interface CabinetRepository extends JpaRepository<Cabinet, Long>, JpaSpec
                   AND i.integrationType = ru.oparin.solution.model.CabinetIntegrationType.OZON_SELLER
                   AND i.credentialPrimary IS NOT NULL AND i.credentialPrimary <> ''
                   AND i.credentialSecondary IS NOT NULL AND i.credentialSecondary <> ''
+                  AND (i.isValid IS NULL OR i.isValid = true)
             )
               AND u.isActive = true AND u.role = :role
               AND c.marketplaceType = ru.oparin.solution.model.MarketplaceType.OZON

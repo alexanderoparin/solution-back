@@ -11,6 +11,16 @@ public record WbPromotionAdvertsBatchPayload(
         int batchIndex,
         LocalDate dateFrom,
         LocalDate dateTo,
-        boolean includeStocks
+        boolean includeStocks,
+        /**
+         * Только список РК — после батча не ставить fullstats.
+         */
+        Boolean campaignsListOnly
 ) {
+    /**
+     * @return {@code true}, если после батча не нужна статистика
+     */
+    public boolean isCampaignsListOnly() {
+        return Boolean.TRUE.equals(campaignsListOnly);
+    }
 }

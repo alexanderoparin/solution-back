@@ -10,6 +10,16 @@ import java.time.LocalDate;
 public record WbMainStepPayload(
         LocalDate dateFrom,
         LocalDate dateTo,
-        boolean includeStocks
+        boolean includeStocks,
+        /**
+         * Только список РК (count + adverts), без fullstats/normquery.
+         */
+        Boolean campaignsListOnly
 ) {
+    /**
+     * @return {@code true}, если нужен только список кампаний
+     */
+    public boolean isCampaignsListOnly() {
+        return Boolean.TRUE.equals(campaignsListOnly);
+    }
 }

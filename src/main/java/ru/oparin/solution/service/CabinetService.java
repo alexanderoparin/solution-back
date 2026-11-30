@@ -736,7 +736,8 @@ public class CabinetService {
     }
 
     /**
-     * Все кабинеты с API-ключом и активным продавцем указанной роли (для планировщиков и синхронизации).
+     * WB-кабинеты с валидным API-ключом и активным продавцом указанной роли
+     * (планировщики, bulk sync). Невалидные ключи отфильтрованы в запросе.
      */
     @Transactional(readOnly = true)
     public List<Cabinet> findCabinetsWithApiKeyAndUser(Role role) {
@@ -746,7 +747,8 @@ public class CabinetService {
     }
 
     /**
-     * Ozon-кабинеты с ключами для планировщика синхронизации.
+     * Ozon-кабинеты с валидными ключами для планировщика синхронизации.
+     * Невалидные credentials отфильтрованы в запросе.
      */
     public List<Cabinet> findOzonCabinetsWithApiKeyAndUser(Role role) {
         List<Cabinet> cabinets = cabinetRepository.findOzonCabinetsWithApiKeyAndUser(role);

@@ -16,6 +16,7 @@ import ru.oparin.solution.service.sync.WbPromotionCampaignSyncService;
 import ru.oparin.solution.service.sync.WbPromotionCampaignSyncService.StatisticsSyncIdGroup;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -32,6 +33,7 @@ public class WbPromotionEventEnqueue {
     private static final int STATS_PRIORITY_PAUSED = 86;
     private static final int STATS_PRIORITY_REST = 85;
     private static final int CONTROL_PRIORITY = 95;
+    private static final ZoneId LIST_SYNC_ZONE = ZoneId.of("Europe/Moscow");
 
     private final WbApiEventWriter writer;
     private final WbApiEventRepository eventRepository;
@@ -77,7 +79,9 @@ public class WbPromotionEventEnqueue {
      */
     @Transactional
     public boolean enqueuePromotionRequestLevelEvents(Long cabinetId, WbMainStepPayload payload, String triggerSource) {
-        String dedupKey = "PROMOTION_COUNT:" + promotionPeriodKey(cabinetId, payload.dateFrom(), payload.dateTo());
+        String dedupKey = payload.isCampaignsListOnly()
+                ? "PROMOTION_COUNT_LIST:" + cabinetId
+                : "PROMOTION_COUNT:" + promotionPeriodKey(cabinetId, payload.dateFrom(), payload.dateTo());
         return writer.insertIfAbsent(
                 cabinetId,
                 WbApiEventType.PROMOTION_COUNT,
@@ -89,6 +93,26 @@ public class WbPromotionEventEnqueue {
                 triggerSource,
                 null
         ).isPresent();
+    }
+
+    /**
+     * Sync только списка РК (count + adverts, без fullstats).
+     * Dedup: один активный COUNT на кабинет; следующий слот (:20/:50) ставится после SUCCESS.
+     *
+     * @param cabinetId идентификатор кабинета
+     * @param triggerSource источник (например SCHEDULED_CAMPAIGNS_LIST)
+     * @return {@code true}, если событие создано
+     */
+    @Transactional
+    public boolean enqueueCampaignsListSync(Long cabinetId, String triggerSource) {
+        LocalDate today = LocalDate.now(LIST_SYNC_ZONE);
+        WbMainStepPayload payload = WbMainStepPayload.builder()
+                .dateFrom(today)
+                .dateTo(today)
+                .includeStocks(false)
+                .campaignsListOnly(true)
+                .build();
+        return enqueuePromotionRequestLevelEvents(cabinetId, payload, triggerSource);
     }
 
     /**
@@ -306,13 +330,17 @@ public class WbPromotionEventEnqueue {
             WbMainStepPayload payload,
             String triggerSource
     ) {
-        String dedupKey = promotionAdvertsDedupPrefix(cabinet.getId(), payload.dateFrom(), payload.dateTo()) + batchIndex;
+        boolean listOnly = payload.isCampaignsListOnly();
+        String dedupKey = listOnly
+                ? "PROMOTION_ADVERTS_LIST:" + cabinet.getId() + ":" + batchIndex
+                : promotionAdvertsDedupPrefix(cabinet.getId(), payload.dateFrom(), payload.dateTo()) + batchIndex;
         WbPromotionAdvertsBatchPayload batchPayload = WbPromotionAdvertsBatchPayload.builder()
                 .campaignIds(campaignIds)
                 .batchIndex(batchIndex)
                 .dateFrom(payload.dateFrom())
                 .dateTo(payload.dateTo())
                 .includeStocks(payload.includeStocks())
+                .campaignsListOnly(listOnly)
                 .build();
         writer.insertIfAbsent(
                 cabinet,

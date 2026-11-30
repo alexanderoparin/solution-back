@@ -26,10 +26,15 @@ public class WbPromotionAdvertsBatchEventExecutor implements WbApiEventExecutor 
         }
         try {
             promotionCampaignSyncService.loadAndSaveAdvertsBatch(cabinet, cabinet.getApiKey(), payload.campaignIds());
+            if (payload.isCampaignsListOnly()) {
+                eventService.tryFinalizeMain(cabinet.getId(), event.getId());
+                return WbApiEventExecutionResult.completedSuccessfully();
+            }
             WbMainStepPayload mainPayload = WbMainStepPayload.builder()
                     .dateFrom(payload.dateFrom())
                     .dateTo(payload.dateTo())
                     .includeStocks(payload.includeStocks())
+                    .campaignsListOnly(false)
                     .build();
             eventService.schedulePromotionStatsAfterAdvertsIfReady(
                     cabinet.getId(),
