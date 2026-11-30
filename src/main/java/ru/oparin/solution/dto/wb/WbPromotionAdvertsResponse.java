@@ -7,8 +7,7 @@ import lombok.*;
 import java.util.List;
 
 /**
- * DTO для ответа получения детальной информации о кампаниях.
- * Эндпоинт: POST /adv/v1/promotion/adverts
+ * Внутренний DTO детальной информации о кампаниях после маппинга из GET /api/advert/v3/adverts.
  */
 @Getter
 @Setter

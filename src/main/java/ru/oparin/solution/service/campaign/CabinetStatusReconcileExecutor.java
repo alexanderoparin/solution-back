@@ -24,7 +24,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Пакетная сверка статусов РК с WB ({@code GET /api/advert/v2/adverts}) для кандидатов кабинета.
+ * Пакетная сверка статусов РК с WB ({@code GET /api/advert/v3/adverts}) для кандидатов кабинета.
  * HTTP выполняется вне длинной транзакции.
  */
 @Service
@@ -32,7 +32,7 @@ import java.util.Map;
 @Slf4j
 public class CabinetStatusReconcileExecutor {
 
-    /** Лимит ID в GET /api/advert/v2/adverts. */
+    /** Лимит ID в GET /api/advert/v3/adverts. */
     private static final int ADVERTS_BATCH_SIZE = 50;
 
     private final CabinetService cabinetService;

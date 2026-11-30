@@ -1,4 +1,4 @@
--- Время последней сверки статуса РК с WB (GET /api/advert/v2/adverts) в активном слоте.
+-- Время последней сверки статуса РК с WB (GET /api/advert/v3/adverts) в активном слоте.
 ALTER TABLE solution.wb_campaign_management_state
     ADD COLUMN IF NOT EXISTS last_status_checked_at TIMESTAMP;
 

@@ -62,7 +62,7 @@ public enum WbApiEventType {
             1L),
     PROMOTION_ADVERTS_BATCH(
             WbApiBaseUrl.PROMOTION,
-            "/api/advert/v2/adverts",
+            "/api/advert/v3/adverts",
             3_600L,
             1L),
     PROMOTION_STATS_BATCH(

@@ -11,7 +11,7 @@ import lombok.RequiredArgsConstructor;
  * - Тип 9: Ручная ставка (в API WB — bid_type "manual")
  * - CPC определяется отдельно по settings.payment_type и имеет приоритет в интерфейсе
  * 
- * Детальная информация по кампаниям получается через единый эндпоинт GET /api/advert/v2/adverts.
+ * Детальная информация по кампаниям получается через единый эндпоинт GET /api/advert/v3/adverts.
  * Типы 4, 5, 6, 7 устарели и не обрабатываются системой.
  */
 @Getter
@@ -43,13 +43,13 @@ public enum WbCampaignType {
 
     /**
      * Единая ставка (тип 8, в API WB — bid_type "unified").
-     * Актуальный тип кампании. Детали загружаются через GET /api/advert/v2/adverts.
+     * Актуальный тип кампании. Детали загружаются через GET /api/advert/v3/adverts.
      */
     AUTOMATIC(8, "Единая ставка"),
 
     /**
      * Ручная ставка (тип 9, в API WB — bid_type "manual").
-     * Актуальный тип кампании. Детали загружаются через GET /api/advert/v2/adverts.
+     * Актуальный тип кампании. Детали загружаются через GET /api/advert/v3/adverts.
      */
     AUCTION(9, "Ручная ставка");
 

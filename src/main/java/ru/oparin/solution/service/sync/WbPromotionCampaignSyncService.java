@@ -69,10 +69,10 @@ public class WbPromotionCampaignSyncService {
     }
 
     /**
-     * Одна страница GET /advert/v2/adverts и сохранение в БД (один HTTP-запрос).
+     * Одна страница GET /api/advert/v3/adverts и сохранение в БД (один HTTP-запрос).
      */
     public void loadAndSaveAdvertsBatch(Cabinet cabinet, String apiKey, List<Long> batchIds) {
-        WbPromotionAdvertsResponse batchResponse = promotionApiClient.getAdvertsV2(apiKey, batchIds);
+        WbPromotionAdvertsResponse batchResponse = promotionApiClient.getAdvertsV3(apiKey, batchIds);
         if (batchResponse != null && batchResponse.getAdverts() != null && !batchResponse.getAdverts().isEmpty()) {
             promotionCampaignService.saveOrUpdateCampaigns(
                     WbPromotionAdvertsResponse.builder().adverts(batchResponse.getAdverts()).build(),
@@ -319,7 +319,7 @@ public class WbPromotionCampaignSyncService {
                 return allCampaignIds;
             }
 
-            List<WbPromotionAdvertsResponse.Campaign> allCampaigns = fetchAdvertsV2InBatches(apiKey, allCampaignIds);
+            List<WbPromotionAdvertsResponse.Campaign> allCampaigns = fetchAdvertsV3InBatches(apiKey, allCampaignIds);
 
             if (allCampaigns.isEmpty()) {
                 log.info("Не удалось получить детальную информацию о кампаниях для кабинета (ID: {})", cabinet.getId());
@@ -429,14 +429,14 @@ public class WbPromotionCampaignSyncService {
     }
 
     /**
-     * Загрузка деталей кампаний через GET /api/advert/v2/adverts батчами по 50 ID.
+     * Загрузка деталей кампаний через GET /api/advert/v3/adverts батчами по 50 ID.
      */
-    private List<WbPromotionAdvertsResponse.Campaign> fetchAdvertsV2InBatches(String apiKey, List<Long> campaignIds) {
+    private List<WbPromotionAdvertsResponse.Campaign> fetchAdvertsV3InBatches(String apiKey, List<Long> campaignIds) {
         List<WbPromotionAdvertsResponse.Campaign> allCampaigns = new ArrayList<>();
         int campaignsBatchSize = campaignsBatchSizeBasic;
         int totalBatches = (campaignIds.size() + campaignsBatchSize - 1) / campaignsBatchSize;
 
-        log.info("Загрузка детальной информации о {} кампаниях (v2) батчами по {} (всего батчей: {})",
+        log.info("Загрузка детальной информации о {} кампаниях (v3) батчами по {} (всего батчей: {})",
                 campaignIds.size(), campaignsBatchSize, totalBatches);
 
         for (int i = 0; i < campaignIds.size(); i += campaignsBatchSize) {
@@ -446,16 +446,16 @@ public class WbPromotionCampaignSyncService {
 
             try {
                 log.info("Загрузка батча {}/{}: {} кампаний", currentBatch, totalBatches, batch.size());
-                WbPromotionAdvertsResponse batchResponse = promotionApiClient.getAdvertsV2(apiKey, batch);
+                WbPromotionAdvertsResponse batchResponse = promotionApiClient.getAdvertsV3(apiKey, batch);
                 if (batchResponse != null && batchResponse.getAdverts() != null) {
                     allCampaigns.addAll(batchResponse.getAdverts());
                     log.info("Получено {} кампаний из батча {}/{}", batchResponse.getAdverts().size(), currentBatch, totalBatches);
                 }
             } catch (Exception e) {
                 if (AbstractWbApiClient.isSoftLoggedWbError(e)) {
-                    log.warn("Ошибка при загрузке батча {}/{} кампаний (v2): {}", currentBatch, totalBatches, e.getMessage());
+                    log.warn("Ошибка при загрузке батча {}/{} кампаний (v3): {}", currentBatch, totalBatches, e.getMessage());
                 } else {
-                    log.error("Ошибка при загрузке батча {}/{} кампаний (v2): {}", currentBatch, totalBatches, e.getMessage(), e);
+                    log.error("Ошибка при загрузке батча {}/{} кампаний (v3): {}", currentBatch, totalBatches, e.getMessage(), e);
                 }
             }
         }

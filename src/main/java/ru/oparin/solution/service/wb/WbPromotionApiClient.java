@@ -36,7 +36,7 @@ public class WbPromotionApiClient extends AbstractWbApiClient {
     }
 
     private static final String PROMOTION_COUNT_OPERATION = "количество кампаний";
-    private static final String ADVERTS_V2_OPERATION = "детали кампаний (v2)";
+    private static final String ADVERTS_V3_OPERATION = "детали кампаний (v3)";
     private static final String PROMOTION_FULLSTATS_OPERATION = "статистика кампаний";
     private static final String NORMQUERY_STATS_OPERATION = "статистика поисковых кластеров";
     private static final String CAMPAIGN_START_OPERATION = "запуск кампании";
@@ -44,7 +44,8 @@ public class WbPromotionApiClient extends AbstractWbApiClient {
     private static final String BALANCE_OPERATION = "баланс продвижения";
     private static final String BUDGET_OPERATION = "бюджеты кампаний";
     private static final String BUDGET_DEPOSIT_OPERATION = "пополнение бюджета кампании";
-    private static final int ADVERTS_V2_BATCH_SIZE = 50;
+    /** Лимит ID в GET /api/advert/v3/adverts при запросе по advertIds. */
+    private static final int ADVERTS_V3_BATCH_SIZE = 50;
     /** Лимит ID в POST /api/advert/v2/budget. */
     private static final int BUDGET_V2_BATCH_SIZE = 50;
     private static final Pattern UNKNOWN_ADVERT_ID = Pattern.compile(
@@ -115,7 +116,7 @@ public class WbPromotionApiClient extends AbstractWbApiClient {
     }
 
     /**
-     * Получение детальной информации о кампаниях (GET /api/advert/v2/adverts).
+     * Получение детальной информации о кампаниях (GET /api/advert/v3/adverts).
      * Поддерживаются кампании с единой, ручной и CPC-моделью оплаты. Максимум 50 ID за запрос.
      * При таймауте или ошибке соединения выполняются ретраи.
      *
@@ -123,17 +124,17 @@ public class WbPromotionApiClient extends AbstractWbApiClient {
      * @param campaignIds список ID кампаний (рекомендуется не более 50)
      * @return детальная информация о кампаниях в формате WbPromotionAdvertsResponse
      */
-    public WbPromotionAdvertsResponse getAdvertsV2(String apiKey, List<Long> campaignIds) {
+    public WbPromotionAdvertsResponse getAdvertsV3(String apiKey, List<Long> campaignIds) {
         if (campaignIds == null || campaignIds.isEmpty()) {
             return WbPromotionAdvertsResponse.builder().adverts(Collections.emptyList()).build();
         }
         CabinetTokenType tokenType = tokenTypeResolver.resolveByApiKey(apiKey);
         return executeWith429Retry(
-                "детали кампаний (v2)",
+                ADVERTS_V3_OPERATION,
                 WbApiEventType.PROMOTION_ADVERTS_BATCH.getUri(),
-                ADVERTS_V2_OPERATION,
+                ADVERTS_V3_OPERATION,
                 tokenType,
-                () -> executeWithConnectionRetry("детали кампаний (v2)", () -> getAdvertsV2Once(apiKey, campaignIds)));
+                () -> executeWithConnectionRetry(ADVERTS_V3_OPERATION, () -> getAdvertsV3Once(apiKey, campaignIds)));
     }
 
     /**
@@ -232,17 +233,17 @@ public class WbPromotionApiClient extends AbstractWbApiClient {
         return null;
     }
 
-    private WbPromotionAdvertsResponse getAdvertsV2Once(String apiKey, List<Long> campaignIds) {
-        List<Long> batch = campaignIds.size() > ADVERTS_V2_BATCH_SIZE
-                ? campaignIds.subList(0, ADVERTS_V2_BATCH_SIZE)
+    private WbPromotionAdvertsResponse getAdvertsV3Once(String apiKey, List<Long> campaignIds) {
+        List<Long> batch = campaignIds.size() > ADVERTS_V3_BATCH_SIZE
+                ? campaignIds.subList(0, ADVERTS_V3_BATCH_SIZE)
                 : campaignIds;
 
         HttpHeaders headers = createAuthHeaders(apiKey);
         HttpEntity<String> entity = new HttpEntity<>(headers);
         UriComponentsBuilder uriBuilder = UriComponentsBuilder.fromHttpUrl(WbApiEventType.PROMOTION_ADVERTS_BATCH.getDefaultUrl())
-                .queryParam("ids", batch.stream().map(String::valueOf).collect(Collectors.joining(",")));
+                .queryParam("advertIds", batch.stream().map(String::valueOf).collect(Collectors.joining(",")));
         String url = uriBuilder.toUriString();
-        logWbApiCall(url, "детали кампаний (v2)");
+        logWbApiCall(url, ADVERTS_V3_OPERATION);
 
         try {
             ResponseEntity<String> response = restTemplate.exchange(
@@ -253,11 +254,11 @@ public class WbPromotionApiClient extends AbstractWbApiClient {
             );
             validateResponse(response);
 
-            WbAdvertsV2Response v2Response = objectMapper.readValue(response.getBody(), WbAdvertsV2Response.class);
-            List<WbPromotionAdvertsResponse.Campaign> campaigns = v2Response.getAdverts() == null
+            WbAdvertsV3Response v3Response = objectMapper.readValue(response.getBody(), WbAdvertsV3Response.class);
+            List<WbPromotionAdvertsResponse.Campaign> campaigns = v3Response.getAdverts() == null
                     ? Collections.emptyList()
-                    : v2Response.getAdverts().stream()
-                            .map(this::convertV2AdvertToCampaign)
+                    : v3Response.getAdverts().stream()
+                            .map(this::convertV3AdvertToCampaign)
                             .filter(java.util.Objects::nonNull)
                             .collect(Collectors.toList());
 
@@ -275,31 +276,47 @@ public class WbPromotionApiClient extends AbstractWbApiClient {
         }
     }
 
-    private WbPromotionAdvertsResponse.Campaign convertV2AdvertToCampaign(WbAdvertsV2Response.Advert v2) {
-        if (v2 == null || v2.getId() == null) return null;
-        // bid_type: unified -> type 8 (AUTOMATIC), manual -> type 9 (AUCTION); bidType: unified->2, manual->1
-        int type = "unified".equalsIgnoreCase(v2.getBidType()) ? 8 : 9;
-        Integer bidTypeCode = "unified".equalsIgnoreCase(v2.getBidType()) ? 2 : 1;
-        String name = v2.getSettings() != null ? v2.getSettings().getName() : null;
-        WbAdvertsV2Response.Timestamps ts = v2.getTimestamps();
-        List<Long> nmIds = v2.getNmSettings() == null ? new ArrayList<>()
-                : v2.getNmSettings().stream()
-                        .map(WbAdvertsV2Response.NmSetting::getNmId)
+    /**
+     * Маппинг v3 → внутренний Campaign.
+     * Тип ставки в v3 нет: {@code placements} содержит {@code combined} → unified (8/2), иначе manual (9/1).
+     */
+    private WbPromotionAdvertsResponse.Campaign convertV3AdvertToCampaign(WbAdvertsV3Response.Advert v3) {
+        if (v3 == null || v3.getAdvertId() == null) {
+            return null;
+        }
+        boolean unified = isUnifiedPlacement(v3.getSettings() != null ? v3.getSettings().getPlacements() : null);
+        int type = unified ? 8 : 9;
+        Integer bidTypeCode = unified ? 2 : 1;
+        String name = v3.getSettings() != null ? v3.getSettings().getName() : null;
+        WbAdvertsV3Response.Timestamps ts = v3.getTimestamps();
+        List<Long> nmIds = v3.getNms() == null ? new ArrayList<>()
+                : v3.getNms().stream()
+                        .map(WbAdvertsV3Response.NmSetting::getNmId)
                         .filter(java.util.Objects::nonNull)
                         .collect(Collectors.toList());
         return WbPromotionAdvertsResponse.Campaign.builder()
-                .advertId(v2.getId())
+                .advertId(v3.getAdvertId())
                 .name(name)
                 .type(type)
-                .status(v2.getStatus())
+                .status(v3.getStatus())
                 .bidType(bidTypeCode)
-                .paymentType(v2.getSettings() != null ? v2.getSettings().getPaymentType() : null)
+                .paymentType(v3.getSettings() != null ? v3.getSettings().getPaymentType() : null)
                 .startTime(ts != null ? ts.getStarted() : null)
-                .endTime(ts != null ? ts.getDeleted() : null)
+                .endTime(ts != null ? ts.getEnded() : null)
                 .createTime(ts != null ? ts.getCreated() : null)
                 .changeTime(ts != null ? ts.getUpdated() : null)
                 .nmIds(nmIds)
                 .build();
+    }
+
+    /**
+     * Единая ставка: в placements есть {@code combined}.
+     */
+    private static boolean isUnifiedPlacement(List<String> placements) {
+        if (placements == null || placements.isEmpty()) {
+            return false;
+        }
+        return placements.stream().anyMatch(p -> p != null && "combined".equalsIgnoreCase(p));
     }
 
     /**
