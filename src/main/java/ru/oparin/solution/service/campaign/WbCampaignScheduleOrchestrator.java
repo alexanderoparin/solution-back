@@ -47,7 +47,7 @@ public class WbCampaignScheduleOrchestrator {
                 statusReconcileExecutor.reconcileCabinet(entry.getKey(), entry.getValue(), now);
             }
             for (WbCampaignManagementState state : states) {
-                if (!state.isScheduleEnabled()) {
+                if (state.isManualStopped()) {
                     continue;
                 }
                 try {

@@ -35,7 +35,7 @@ public class WbCampaignSchedulePollPlanner {
     ) {
         Map<Long, List<Long>> byCabinet = new LinkedHashMap<>();
         for (WbCampaignManagementState state : states) {
-            if (!state.isScheduleEnabled()) {
+            if (state.isManualStopped()) {
                 continue;
             }
             Long advertId = state.getCampaignId();
@@ -65,7 +65,7 @@ public class WbCampaignSchedulePollPlanner {
     ) {
         Map<Long, List<Long>> byCabinet = new LinkedHashMap<>();
         for (WbCampaignManagementState state : states) {
-            if (!state.isScheduleEnabled() || state.isManualStopped()) {
+            if (state.isManualStopped()) {
                 continue;
             }
             Long advertId = state.getCampaignId();

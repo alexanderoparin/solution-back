@@ -125,7 +125,6 @@ public class BidderStatusResolver {
                 .campaignId(advertId)
                 .cabinetId(cabinetId)
                 .manualStopped(true)
-                .scheduleEnabled(true)
                 .topUpsTodayCount(0)
                 .build();
     }

@@ -36,16 +36,11 @@ public class WbCampaignManagementState {
     private Long cabinetId;
 
     /**
-     * Кампания остановлена вручную пользователем.
+     * Расписание выключено ({@code true} = тумблер «Выкл» в UI управления РК).
+     * Пока {@code true}, планировщик не стартует и не стопает РК.
      */
     @Column(name = "manual_stopped", nullable = false)
     private boolean manualStopped;
-
-    /**
-     * Управление по расписанию включено.
-     */
-    @Column(name = "schedule_enabled", nullable = false)
-    private boolean scheduleEnabled;
 
     /**
      * Идентификатор текущего активного слота.

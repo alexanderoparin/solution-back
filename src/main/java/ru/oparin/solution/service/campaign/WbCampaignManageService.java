@@ -438,7 +438,7 @@ public class WbCampaignManageService {
             Cabinet cabinet,
             User seller
     ) {
-        if (state == null || state.isManualStopped() || !state.isScheduleEnabled()) {
+        if (state == null || state.isManualStopped()) {
             return;
         }
         Long advertId = state.getCampaignId();
@@ -658,7 +658,6 @@ public class WbCampaignManageService {
                         .campaignId(advertId)
                         .cabinetId(cabinetId)
                         .manualStopped(true)
-                        .scheduleEnabled(true)
                         .topUpsTodayCount(0)
                         .build());
     }
@@ -683,7 +682,6 @@ public class WbCampaignManageService {
                         .campaignId(advertId)
                         .cabinetId(cabinetId)
                         .manualStopped(true)
-                        .scheduleEnabled(true)
                         .topUpsTodayCount(0)
                         .build()));
     }

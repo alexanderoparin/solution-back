@@ -28,7 +28,7 @@ public class WbCampaignBudgetPollEligibility {
      * {@code true}, если в тике планировщика для РК нужен опрос бюджета (слот / trail).
      */
     public boolean needsBudgetPoll(WbCampaignManagementState state, Long advertId, Long cabinetId, ZonedDateTime now) {
-        if (!state.isScheduleEnabled() || state.isManualStopped()) {
+        if (state.isManualStopped()) {
             return false;
         }
         if (isSlotBudgetCapPaused(state, advertId, cabinetId, now)) {
@@ -51,7 +51,7 @@ public class WbCampaignBudgetPollEligibility {
             Long cabinetId,
             ZonedDateTime now
     ) {
-        if (!state.isScheduleEnabled() || state.isManualStopped()) {
+        if (state.isManualStopped()) {
             return false;
         }
         if (findActiveSlotNow(advertId, cabinetId, now).isEmpty()) {

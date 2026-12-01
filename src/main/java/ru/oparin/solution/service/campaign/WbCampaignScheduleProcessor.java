@@ -50,7 +50,8 @@ public class WbCampaignScheduleProcessor {
      */
     public void processCampaign(Long advertId, Long cabinetId, ZonedDateTime now) {
         WbCampaignManagementState state = stateRepository.findById(advertId).orElse(null);
-        if (state == null || !state.isScheduleEnabled()) {
+        // Расписание выключено (manualStopped) — не трогаем РК (селлер управляет на WB).
+        if (state == null || state.isManualStopped()) {
             return;
         }
 
@@ -72,7 +73,7 @@ public class WbCampaignScheduleProcessor {
         }
 
         Optional<WbCampaignScheduleSlot> activeSlot = manageService.findActiveSlotNow(advertId, cabinetId, now);
-        boolean inSlot = activeSlot.isPresent() && !state.isManualStopped();
+        boolean inSlot = activeSlot.isPresent();
 
         if (inSlot) {
             WbCampaignScheduleSlot slot = activeSlot.get();
