@@ -72,5 +72,11 @@ public class CampaignDto {
 
     /** Статус автоматики биддера: OFF, WAITING, RUNNING, SLOT_LIMIT, NO_BUDGET, NO_ACCESS, NO_SLOTS. */
     private String bidderStatus;
+
+    /**
+     * Есть ли хотя бы один слот расписания (для тумблера на списке РК).
+     * {@code null} — неизвестно / не применимо (например Ozon).
+     */
+    private Boolean hasScheduleSlots;
 }
 

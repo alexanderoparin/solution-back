@@ -95,7 +95,8 @@ public class WbCampaignAnalyticsQuery {
                     List<WbPromotionCampaignStatistics> stats = statsByCampaign.getOrDefault(advertId, Collections.emptyList());
                     Integer articlesCount = articlesCountByCampaign.getOrDefault(advertId, 0);
                     BidderStatus bidderStatus = bidderStatuses.get(advertId);
-                    return buildCampaignDto(c, scopeNmIds, stats, true, articlesCount, bidderStatus);
+                    boolean hasSlots = !slotsByCampaignId.getOrDefault(advertId, List.of()).isEmpty();
+                    return buildCampaignDto(c, scopeNmIds, stats, true, articlesCount, bidderStatus, hasSlots);
                 })
                 .collect(Collectors.toList());
     }
@@ -141,7 +142,7 @@ public class WbCampaignAnalyticsQuery {
         return campaigns.stream()
                 .map(c -> buildCampaignDto(c, scopeNmIds,
                         statsByCampaignFinal.getOrDefault(c.getAdvertId(), Collections.emptyList()),
-                        withMetrics, null, null))
+                        withMetrics, null, null, null))
                 .collect(Collectors.toList());
     }
 
@@ -256,7 +257,8 @@ public class WbCampaignAnalyticsQuery {
             List<WbPromotionCampaignStatistics> campaignStats,
             boolean withMetrics,
             Integer articlesCount,
-            BidderStatus bidderStatus
+            BidderStatus bidderStatus,
+            Boolean hasScheduleSlots
     ) {
         CampaignDto.CampaignDtoBuilder builder = CampaignDto.builder()
                 .id(c.getAdvertId())
@@ -271,6 +273,9 @@ public class WbCampaignAnalyticsQuery {
         }
         if (bidderStatus != null) {
             builder.bidderStatus(bidderStatus.name());
+        }
+        if (hasScheduleSlots != null) {
+            builder.hasScheduleSlots(hasScheduleSlots);
         }
         if (withMetrics) {
             applyCampaignPeriodMetrics(builder, scopeNmIds, campaignStats);
