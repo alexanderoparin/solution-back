@@ -43,6 +43,15 @@ public class WbCampaignManagementState {
     private boolean manualStopped;
 
     /**
+     * Вне активного слота ставить РК на паузу ({@code true} — поведение по умолчанию).
+     * При {@code false} биддер по-прежнему запускает в слоте и следит за бюджетом/лимитом,
+     * но не останавливает кампанию только из‑за выхода из окна расписания.
+     */
+    @Column(name = "pause_outside_slot", nullable = false)
+    @Builder.Default
+    private boolean pauseOutsideSlot = true;
+
+    /**
      * Идентификатор текущего активного слота.
      */
     @Column(name = "active_slot_id")

@@ -141,6 +141,26 @@ public class WbCampaignManageController {
                 advertId, requireCabinet(context), actor, request.isEnabled()));
     }
 
+    /**
+     * Включает или выключает паузу РК вне активного слота расписания.
+     */
+    @PutMapping("/pause-outside-slot")
+    public ResponseEntity<?> setPauseOutsideSlot(
+            @PathVariable Long advertId,
+            @RequestParam(required = false) Long sellerId,
+            @RequestParam(required = false) Long cabinetId,
+            @RequestBody CampaignPauseOutsideSlotRequestDto request,
+            Authentication authentication
+    ) {
+        SellerContextService.SellerContext context = ctx(sellerId, cabinetId, authentication);
+        User actor = currentUser(authentication);
+        return write(context, authentication, () -> Map.of(
+                "pauseOutsideSlot",
+                manageService.setPauseOutsideSlot(
+                        advertId, requireCabinet(context), actor, request.isEnabled())
+        ));
+    }
+
     @PostMapping("/budget/top-up")
     public ResponseEntity<?> manualTopUp(
             @PathVariable Long advertId,

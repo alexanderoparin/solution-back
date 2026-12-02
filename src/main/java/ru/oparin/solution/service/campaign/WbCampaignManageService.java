@@ -105,9 +105,39 @@ public class WbCampaignManageService {
                 .articles(detail.getArticles())
                 .bidderStatus(bidderStatus.name())
                 .scheduleEnabled(!state.isManualStopped())
+                .pauseOutsideSlot(state.isPauseOutsideSlot())
                 .autoBudget(mapAutoBudget(autoBudgetOrDefaults(advertId, cabinetId)))
                 .slots(loadSlots(advertId, cabinetId))
                 .build();
+    }
+
+    /**
+     * Включает или выключает паузу РК вне активного слота расписания.
+     *
+     * @return актуальное значение флага после сохранения
+     */
+    @Transactional
+    public boolean setPauseOutsideSlot(Long advertId, Long cabinetId, User user, boolean enabled) {
+        ensureCampaign(advertId, cabinetId);
+        Cabinet cabinet = cabinetService.findById(cabinetId)
+                .orElseThrow(() -> new IllegalArgumentException("Кабинет не найден"));
+        controlWriteService.ensureControlAllowed(cabinet);
+
+        WbCampaignManagementState state = getOrCreateState(advertId, cabinetId);
+        if (state.isPauseOutsideSlot() == enabled) {
+            return enabled;
+        }
+        state.setPauseOutsideSlot(enabled);
+        stateRepository.save(state);
+        changeLogService.log(
+                advertId,
+                cabinetId,
+                user,
+                enabled
+                        ? "Включена пауза вне слота расписания"
+                        : "Выключена пауза вне слота расписания"
+        );
+        return enabled;
     }
 
     @Transactional
@@ -658,6 +688,7 @@ public class WbCampaignManageService {
                         .campaignId(advertId)
                         .cabinetId(cabinetId)
                         .manualStopped(true)
+                        .pauseOutsideSlot(true)
                         .topUpsTodayCount(0)
                         .build());
     }
@@ -682,6 +713,7 @@ public class WbCampaignManageService {
                         .campaignId(advertId)
                         .cabinetId(cabinetId)
                         .manualStopped(true)
+                        .pauseOutsideSlot(true)
                         .topUpsTodayCount(0)
                         .build()));
     }

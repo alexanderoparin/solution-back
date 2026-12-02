@@ -24,6 +24,11 @@ public class CampaignManageResponseDto {
     private String bidderStatus;
     /** Автозапуск по расписанию включён (не нажата «Остановить»). */
     private boolean scheduleEnabled;
+    /**
+     * Вне слота биддер ставит РК на паузу ({@code true} по умолчанию).
+     * При {@code false} вне окна расписания кампанию не стопает.
+     */
+    private boolean pauseOutsideSlot;
     private CampaignAutoBudgetDto autoBudget;
     private List<WbCampaignScheduleSlotDto> slots;
 }

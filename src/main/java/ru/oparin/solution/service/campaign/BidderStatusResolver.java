@@ -125,6 +125,7 @@ public class BidderStatusResolver {
                 .campaignId(advertId)
                 .cabinetId(cabinetId)
                 .manualStopped(true)
+                .pauseOutsideSlot(true)
                 .topUpsTodayCount(0)
                 .build();
     }

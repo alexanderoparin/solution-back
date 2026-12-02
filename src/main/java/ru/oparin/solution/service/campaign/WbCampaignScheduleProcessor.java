@@ -117,7 +117,10 @@ public class WbCampaignScheduleProcessor {
                 onSlotLeave(state);
             }
             if (campaign.getStatus() == WbCampaignStatus.ACTIVE) {
-                ensurePaused(cabinet, advertId, state, "РК остановлена: по расписанию");
+                // По умолчанию стопаем вне слота; флаг можно выключить — тогда ручной старт из WB сохранится.
+                if (state.isPauseOutsideSlot()) {
+                    ensurePaused(cabinet, advertId, state, "РК остановлена: по расписанию");
+                }
             } else {
                 budgetTrailService.pollDuringTrailIfNeeded(cabinet, state);
             }
