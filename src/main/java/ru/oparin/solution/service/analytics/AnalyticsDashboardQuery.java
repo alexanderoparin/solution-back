@@ -64,7 +64,7 @@ public class AnalyticsDashboardQuery {
     }
 
     /**
-     * Товарные рейтинги (топ-5).
+     * Товарные рейтинги (полный список; на UI — скролл с 5 видимыми строками).
      */
     @Transactional(readOnly = true)
     public DashboardRankingsResponseDto getRankings(

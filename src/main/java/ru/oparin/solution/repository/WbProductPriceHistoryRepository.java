@@ -63,6 +63,18 @@ public interface WbProductPriceHistoryRepository extends JpaRepository<WbProduct
 
     List<WbProductPriceHistory> findByNmIdInAndDateAndCabinet_Id(List<Long> nmIds, LocalDate date, Long cabinetId);
 
+    /**
+     * Последняя дата цен по кабинету и списку артикулов.
+     */
+    @Query("""
+            SELECT MAX(p.date) FROM WbProductPriceHistory p
+            WHERE p.cabinet.id = :cabinetId AND p.nmId IN :nmIds
+            """)
+    LocalDate findMaxDateByCabinetIdAndNmIdIn(
+            @Param("cabinetId") Long cabinetId,
+            @Param("nmIds") List<Long> nmIds
+    );
+
     List<WbProductPriceHistory> findByNmIdAndDateBetweenAndCabinet_Id(Long nmId, LocalDate dateFrom, LocalDate dateTo, Long cabinetId);
 
     void deleteByCabinet_Id(Long cabinetId);

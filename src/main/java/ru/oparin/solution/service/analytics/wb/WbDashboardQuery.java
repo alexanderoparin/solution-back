@@ -24,7 +24,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class WbDashboardQuery {
 
-    private static final int RANKING_LIMIT = 5;
     private static final Set<String> FUNNEL_METRICS = Set.of(
             "orders", "ordersAmount", "transitions", "cart"
     );
@@ -36,6 +35,7 @@ public class WbDashboardQuery {
     private final WbProductStockRepository stockRepository;
     private final WbProductFbsStockRepository fbsStockRepository;
     private final WbProductBarcodeRepository barcodeRepository;
+    private final WbProductPriceHistoryRepository priceHistoryRepository;
 
     /**
      * Дневной ряд выбранной метрики по отфильтрованным артикулам.
@@ -93,32 +93,14 @@ public class WbDashboardQuery {
         List<ArticleSummaryDto> articles = articleCatalogQuery.mapToArticleSummaries(cards, itemRatingSupported);
 
         if (cards.isEmpty() || cabinetId == null) {
-            return DashboardStocksResponseDto.builder()
-                    .total(0)
-                    .fbo(0)
-                    .fbs(0)
-                    .fboSharePercent(BigDecimal.ZERO)
-                    .fbsSharePercent(BigDecimal.ZERO)
-                    .bySize(List.of())
-                    .updatedAt(null)
-                    .articles(articles)
-                    .build();
+            return emptyStocksResponse(articles);
         }
 
         List<Long> nmIds = cards.stream().map(WbProductCard::getNmId).filter(Objects::nonNull).toList();
         Long focusNmId = request.getNmId();
         if (focusNmId != null) {
             if (!nmIds.contains(focusNmId)) {
-                return DashboardStocksResponseDto.builder()
-                        .total(0)
-                        .fbo(0)
-                        .fbs(0)
-                        .fboSharePercent(BigDecimal.ZERO)
-                        .fbsSharePercent(BigDecimal.ZERO)
-                        .bySize(List.of())
-                        .updatedAt(null)
-                        .articles(articles)
-                        .build();
+                return emptyStocksResponse(articles);
             }
             nmIds = List.of(focusNmId);
         }
@@ -180,20 +162,129 @@ public class WbDashboardQuery {
                 .sorted(this::compareSizeDto)
                 .collect(Collectors.toList());
 
+        BigDecimal stockValueRub = calcStockValueRub(
+                cabinetId,
+                nmIds,
+                fboStocks,
+                fbsStocks,
+                barcodeByCode,
+                barcodeByChrtId,
+                fulfillment
+        );
+
         return DashboardStocksResponseDto.builder()
                 .total(total)
                 .fbo(displayFbo)
                 .fbs(displayFbs)
                 .fboSharePercent(sharePercent(displayFbo, total))
                 .fbsSharePercent(sharePercent(displayFbs, total))
+                .stockValueRub(stockValueRub)
                 .bySize(sizeDtos)
                 .updatedAt(updatedAt)
                 .articles(articles)
                 .build();
     }
 
+    private static DashboardStocksResponseDto emptyStocksResponse(List<ArticleSummaryDto> articles) {
+        return DashboardStocksResponseDto.builder()
+                .total(0)
+                .fbo(0)
+                .fbs(0)
+                .fboSharePercent(BigDecimal.ZERO)
+                .fbsSharePercent(BigDecimal.ZERO)
+                .stockValueRub(BigDecimal.ZERO)
+                .bySize(List.of())
+                .updatedAt(null)
+                .articles(articles)
+                .build();
+    }
+
     /**
-     * Топ-5 по заказам / росту / падению между двумя последними периодами.
+     * Сумма остатков × цена продажи WB ({@code discounted_price} на последнюю доступную дату).
+     */
+    private BigDecimal calcStockValueRub(
+            Long cabinetId,
+            List<Long> nmIds,
+            List<WbProductStock> fboStocks,
+            List<WbProductFbsStock> fbsStocks,
+            Map<String, WbProductBarcode> barcodeByCode,
+            Map<Long, WbProductBarcode> barcodeByChrtId,
+            String fulfillment
+    ) {
+        if (nmIds == null || nmIds.isEmpty()) {
+            return BigDecimal.ZERO;
+        }
+        LocalDate priceDate = priceHistoryRepository.findMaxDateByCabinetIdAndNmIdIn(cabinetId, nmIds);
+        if (priceDate == null) {
+            return BigDecimal.ZERO;
+        }
+        List<WbProductPriceHistory> priceRows =
+                priceHistoryRepository.findByNmIdInAndDateAndCabinet_Id(nmIds, priceDate, cabinetId);
+        Map<Long, BigDecimal> priceByNm = new HashMap<>();
+        Map<String, BigDecimal> priceByNmSize = new HashMap<>();
+        for (WbProductPriceHistory row : priceRows) {
+            if (row.getDiscountedPrice() == null || row.getNmId() == null) {
+                continue;
+            }
+            if (row.getSizeId() == null) {
+                priceByNm.putIfAbsent(row.getNmId(), row.getDiscountedPrice());
+            } else {
+                priceByNmSize.put(row.getNmId() + ":" + row.getSizeId(), row.getDiscountedPrice());
+            }
+        }
+
+        BigDecimal sum = BigDecimal.ZERO;
+        if (!"FBS".equals(fulfillment)) {
+            for (WbProductStock stock : fboStocks) {
+                int amount = MathUtils.getValueOrZero(stock.getAmount());
+                if (amount <= 0) {
+                    continue;
+                }
+                WbProductBarcode barcode = barcodeByCode.get(stock.getBarcode());
+                BigDecimal price = resolveSalePrice(barcode, stock.getNmId(), priceByNm, priceByNmSize);
+                if (price != null) {
+                    sum = sum.add(price.multiply(BigDecimal.valueOf(amount)));
+                }
+            }
+        }
+        if (!"FBO".equals(fulfillment)) {
+            for (WbProductFbsStock stock : fbsStocks) {
+                int amount = MathUtils.getValueOrZero(stock.getAmount());
+                if (amount <= 0) {
+                    continue;
+                }
+                WbProductBarcode barcode = barcodeByChrtId.get(stock.getChrtId());
+                Long nmId = barcode != null ? barcode.getNmId() : null;
+                BigDecimal price = resolveSalePrice(barcode, nmId, priceByNm, priceByNmSize);
+                if (price != null) {
+                    sum = sum.add(price.multiply(BigDecimal.valueOf(amount)));
+                }
+            }
+        }
+        return sum.setScale(0, RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal resolveSalePrice(
+            WbProductBarcode barcode,
+            Long nmId,
+            Map<Long, BigDecimal> priceByNm,
+            Map<String, BigDecimal> priceByNmSize
+    ) {
+        if (nmId == null) {
+            return null;
+        }
+        if (barcode != null && barcode.getChrtId() != null) {
+            BigDecimal bySize = priceByNmSize.get(nmId + ":" + barcode.getChrtId());
+            if (bySize != null) {
+                return bySize;
+            }
+        }
+        return priceByNm.get(nmId);
+    }
+
+    /**
+     * Полные рейтинги по заказам / росту / падению между двумя последними периодами
+     * (фронт показывает ~5 строк со скроллом).
      */
     @Transactional(readOnly = true)
     public DashboardRankingsResponseDto getRankings(
@@ -230,8 +321,7 @@ public class WbDashboardQuery {
                     }
                     return b.getValue().ordersAmount.compareTo(a.getValue().ordersAmount);
                 })
-                .limit(RANKING_LIMIT)
-                .map(e -> toRankingItem(cardByNmId.get(e.getKey()), e.getValue(), null, 0))
+                .map(e -> toRankingItem(cardByNmId.get(e.getKey()), e.getValue(), null, null, 0))
                 .collect(Collectors.toList());
         assignRanks(topByOrders);
 
@@ -247,23 +337,23 @@ public class WbDashboardQuery {
                 if (change == null) {
                     continue;
                 }
-                growthCandidates.add(new GrowthCandidate(nmId, last, change));
+                int changeOrders = last.orders - prev.orders;
+                growthCandidates.add(new GrowthCandidate(nmId, last, change, changeOrders));
             }
         }
 
+        /* Сортировка по % по умолчанию; фронт может пересортировать по changeOrders (шт). */
         List<DashboardRankingItemDto> topGrowth = growthCandidates.stream()
                 .filter(c -> c.changePercent.compareTo(BigDecimal.ZERO) > 0)
                 .sorted((a, b) -> b.changePercent.compareTo(a.changePercent))
-                .limit(RANKING_LIMIT)
-                .map(c -> toRankingItem(cardByNmId.get(c.nmId), c.last, c.changePercent, 0))
+                .map(c -> toRankingItem(cardByNmId.get(c.nmId), c.last, c.changePercent, c.changeOrders, 0))
                 .collect(Collectors.toList());
         assignRanks(topGrowth);
 
         List<DashboardRankingItemDto> topDecline = growthCandidates.stream()
                 .filter(c -> c.changePercent.compareTo(BigDecimal.ZERO) < 0)
                 .sorted(Comparator.comparing(c -> c.changePercent))
-                .limit(RANKING_LIMIT)
-                .map(c -> toRankingItem(cardByNmId.get(c.nmId), c.last, c.changePercent, 0))
+                .map(c -> toRankingItem(cardByNmId.get(c.nmId), c.last, c.changePercent, c.changeOrders, 0))
                 .collect(Collectors.toList());
         assignRanks(topDecline);
 
@@ -446,6 +536,7 @@ public class WbDashboardQuery {
             WbProductCard card,
             OrdersAgg orders,
             BigDecimal changePercent,
+            Integer changeOrders,
             int rank
     ) {
         return DashboardRankingItemDto.builder()
@@ -457,6 +548,7 @@ public class WbDashboardQuery {
                 .orders(orders.orders)
                 .ordersAmount(orders.ordersAmount)
                 .changePercent(changePercent)
+                .changeOrders(changeOrders)
                 .build();
     }
 
@@ -570,6 +662,11 @@ public class WbDashboardQuery {
         private static final OrdersAgg ZERO = new OrdersAgg(0, BigDecimal.ZERO);
     }
 
-    private record GrowthCandidate(Long nmId, OrdersAgg last, BigDecimal changePercent) {
+    private record GrowthCandidate(
+            Long nmId,
+            OrdersAgg last,
+            BigDecimal changePercent,
+            int changeOrders
+    ) {
     }
 }

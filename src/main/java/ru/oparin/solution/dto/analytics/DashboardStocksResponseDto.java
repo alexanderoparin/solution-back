@@ -24,6 +24,11 @@ public class DashboardStocksResponseDto {
     private BigDecimal fboSharePercent;
     private BigDecimal fbsSharePercent;
 
+    /**
+     * Сумма остатков на складах в ₽: количество × цена продажи WB ({@code discounted_price}).
+     */
+    private BigDecimal stockValueRub;
+
     @Builder.Default
     private List<DashboardStockSizeDto> bySize = new ArrayList<>();
 

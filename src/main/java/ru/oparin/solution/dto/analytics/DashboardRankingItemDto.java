@@ -25,4 +25,9 @@ public class DashboardRankingItemDto {
      * Процент роста/падения; {@code null}, если корректно посчитать нельзя (деление на ноль).
      */
     private BigDecimal changePercent;
+    /**
+     * Абсолютное изменение заказов (шт.) к предыдущему периоду: {@code last - prev}.
+     * Для топа по заказам — {@code null}.
+     */
+    private Integer changeOrders;
 }
