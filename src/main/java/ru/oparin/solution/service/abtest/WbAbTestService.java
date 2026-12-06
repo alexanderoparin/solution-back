@@ -518,6 +518,40 @@ public class WbAbTestService {
     }
 
     /**
+     * Принудительно поставить выбранный вариант на главное фото WB (вне ротации/финиша).
+     * Снимает паузу с варианта, чтобы оркестратор сразу не увёл активный слот на другой.
+     */
+    @Transactional
+    public WbAbTestDto applyVariantAsMain(Long cabinetId, Long testId, Long variantId) {
+        WbAbTest test = requireTest(cabinetId, testId);
+        if (test.getStatus() != WbAbTestStatus.ENABLED) {
+            throw new IllegalArgumentException("Поставить на главное фото можно только у включённого теста");
+        }
+        WbAbTestVariant variant = abTestVariantRepository.findByIdAndAbTestId(variantId, testId)
+                .orElseThrow(() -> new IllegalArgumentException("Вариант не найден"));
+        if (variant.isPaused()) {
+            variant.setPaused(false);
+            abTestVariantRepository.save(variant);
+        }
+        Long eventId = wbApiEventService.enqueueWbAbTestApplyPhoto(
+                test.getCabinetId(),
+                test.getId(),
+                variant.getId(),
+                "MANUAL_SET_MAIN",
+                false,
+                "AB_TEST_MANUAL_APPLY"
+        );
+        if (eventId == null) {
+            log.info(
+                    "Apply main photo already queued: testId={}, variantId={}",
+                    testId,
+                    variantId
+            );
+        }
+        return toDto(test);
+    }
+
+    /**
      * Пауза / снятие паузы варианта во время работы теста.
      * На паузе вариант не участвует в ротации; если паузим активный на ВБ — сразу ротация на другой.
      */

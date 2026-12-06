@@ -162,6 +162,27 @@ public class WbAbTestController {
     }
 
     /**
+     * Принудительно поставить вариант на главное фото карточки WB.
+     */
+    @PostMapping("/{id}/variants/{variantId}/apply-main")
+    public ResponseEntity<WbAbTestDto> applyVariantAsMain(
+            @PathVariable Long id,
+            @PathVariable Long variantId,
+            @RequestParam(required = false) Long sellerId,
+            @RequestParam(required = false) Long cabinetId,
+            Authentication authentication
+    ) {
+        SellerContextService.SellerContext ctx = sellerContextService.createContext(
+                authentication, sellerId, cabinetId, CabinetAccessSection.AD_CAMPAIGNS);
+        if (ctx.cabinet() == null) {
+            return ResponseEntity.badRequest().build();
+        }
+        return ResponseEntity.ok(
+                abTestService.applyVariantAsMain(ctx.cabinet().getId(), id, variantId)
+        );
+    }
+
+    /**
      * Создание А/Б-теста: JSON в части {@code request} + файлы вариантов в {@code files}.
      */
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
