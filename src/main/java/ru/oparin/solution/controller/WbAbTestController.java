@@ -162,7 +162,7 @@ public class WbAbTestController {
     }
 
     /**
-     * Принудительно поставить вариант на главное фото карточки WB.
+     * Завершить тест и поставить вариант на главное фото карточки WB.
      */
     @PostMapping("/{id}/variants/{variantId}/apply-main")
     public ResponseEntity<WbAbTestDto> applyVariantAsMain(

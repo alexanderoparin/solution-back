@@ -518,14 +518,14 @@ public class WbAbTestService {
     }
 
     /**
-     * Принудительно поставить выбранный вариант на главное фото WB (вне ротации/финиша).
-     * Снимает паузу с варианта, чтобы оркестратор сразу не увёл активный слот на другой.
+     * Завершить включённый тест и поставить выбранный вариант главным фото на WB.
+     * После применения статус теста станет {@code DISABLED}, ротация остановится.
      */
     @Transactional
     public WbAbTestDto applyVariantAsMain(Long cabinetId, Long testId, Long variantId) {
         WbAbTest test = requireTest(cabinetId, testId);
         if (test.getStatus() != WbAbTestStatus.ENABLED) {
-            throw new IllegalArgumentException("Поставить на главное фото можно только у включённого теста");
+            throw new IllegalArgumentException("Завершить тест и поставить фото можно только у включённого теста");
         }
         WbAbTestVariant variant = abTestVariantRepository.findByIdAndAbTestId(variantId, testId)
                 .orElseThrow(() -> new IllegalArgumentException("Вариант не найден"));
@@ -537,8 +537,8 @@ public class WbAbTestService {
                 test.getCabinetId(),
                 test.getId(),
                 variant.getId(),
-                "MANUAL_SET_MAIN",
-                false,
+                "FINISH:MANUAL_SET_MAIN",
+                true,
                 "AB_TEST_MANUAL_APPLY"
         );
         if (eventId == null) {
