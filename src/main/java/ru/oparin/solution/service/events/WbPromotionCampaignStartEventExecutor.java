@@ -45,6 +45,8 @@ public class WbPromotionCampaignStartEventExecutor implements WbApiEventExecutor
             return WbApiEventExecutionResult.finalError("У кабинета отсутствует API ключ");
         }
         try {
+            // До HTTP/sync: иначе sync ACTIVE попадёт в историю как «на стороннем ресурсе».
+            scheduleControlNotifier.rememberExpectedStart(payload.advertId(), cabinet.getId());
             promotionApiClient.startCampaign(cabinet.getApiKey(), payload.advertId());
             promotionCampaignSyncService.loadAndSaveAdvertsBatch(
                     cabinet, cabinet.getApiKey(), List.of(payload.advertId()));

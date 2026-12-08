@@ -10,6 +10,7 @@ import ru.oparin.solution.repository.WbCampaignArticleRepository;
 import ru.oparin.solution.repository.WbProductCardRepository;
 import ru.oparin.solution.repository.WbPromotionCampaignRepository;
 import ru.oparin.solution.repository.WbPromotionCampaignStatisticsRepository;
+import ru.oparin.solution.service.campaign.WbCampaignScheduleControlNotifier;
 
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -31,6 +32,7 @@ public class WbPromotionCampaignService {
     private final WbProductCardRepository productCardRepository;
     private final WbPromotionCampaignStatisticsRepository campaignStatisticsRepository;
     private final CabinetService cabinetService;
+    private final WbCampaignScheduleControlNotifier scheduleControlNotifier;
 
     /**
      * Сохраняет или обновляет кампании из ответа WB API (кабинет по умолчанию для продавца).
@@ -118,8 +120,10 @@ public class WbPromotionCampaignService {
 
         if (existingCampaign.isPresent()) {
             WbPromotionCampaign existing = existingCampaign.get();
+            WbCampaignStatus statusBefore = existing.getStatus();
             updateCampaign(existing, campaign);
             campaignRepository.save(existing);
+            notifyExternalStartIfNeeded(existing, statusBefore, campaign.getStatus(), cabinet.getId());
             // Обновляем связи с артикулами только для активных кампаний или на паузе
             if (shouldUpdateWbCampaignArticles(campaign.getStatus())) {
                 updateWbCampaignArticles(campaignDto, existing.getAdvertId(), cabinet.getId());
@@ -322,6 +326,21 @@ public class WbPromotionCampaignService {
         existing.setEndTime(updated.getEndTime());
         existing.setCreateTime(updated.getCreateTime());
         existing.setChangeTime(updated.getChangeTime());
+    }
+
+    /**
+     * Фиксирует в истории биддера запуск РК, если sync с WB впервые увидел ACTIVE без нашего start.
+     */
+    private void notifyExternalStartIfNeeded(
+            WbPromotionCampaign existing,
+            WbCampaignStatus statusBefore,
+            WbCampaignStatus statusAfter,
+            Long cabinetId
+    ) {
+        if (statusAfter != WbCampaignStatus.ACTIVE || statusBefore == WbCampaignStatus.ACTIVE) {
+            return;
+        }
+        scheduleControlNotifier.onStartedDetectedOnWb(existing.getAdvertId(), cabinetId);
     }
 
     /**

@@ -8,6 +8,7 @@ import ru.oparin.solution.dto.analytics.ScheduleControlAttemptResult;
 import ru.oparin.solution.exception.WbApiUnauthorizedScopeException;
 import ru.oparin.solution.model.*;
 import ru.oparin.solution.repository.WbPromotionCampaignRepository;
+import ru.oparin.solution.service.campaign.WbCampaignScheduleControlNotifier;
 import ru.oparin.solution.service.campaign.WbCampaignStartBudgetGuard;
 import ru.oparin.solution.service.events.WbApiEventService;
 import ru.oparin.solution.service.events.WbEventRateLimitService;
@@ -43,6 +44,7 @@ public class WbPromotionCampaignControlService {
     private final WbPromotionApiClient promotionApiClient;
     private final WbPromotionCampaignSyncService promotionCampaignSyncService;
     private final CabinetIntegrationMirrorService cabinetIntegrationMirrorService;
+    private final WbCampaignScheduleControlNotifier scheduleControlNotifier;
 
     /**
      * Ставит в очередь запуск кампании (ручное управление / UI).
@@ -278,6 +280,8 @@ public class WbPromotionCampaignControlService {
     }
 
     private void applyStartOnWb(Cabinet cabinet, Long advertId) {
+        // До HTTP/sync: иначе sync ACTIVE попадёт в историю как «на стороннем ресурсе».
+        scheduleControlNotifier.rememberExpectedStart(advertId, cabinet.getId());
         promotionApiClient.startCampaign(cabinet.getApiKey(), advertId);
         promotionCampaignSyncService.loadAndSaveAdvertsBatch(
                 cabinet, cabinet.getApiKey(), List.of(advertId));

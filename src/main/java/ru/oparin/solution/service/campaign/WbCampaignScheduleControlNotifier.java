@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import ru.oparin.solution.model.WbCampaignAutoBudgetSettings;
 import ru.oparin.solution.model.WbCampaignStatus;
 import ru.oparin.solution.repository.WbCampaignAutoBudgetSettingsRepository;
+import ru.oparin.solution.repository.WbCampaignManagementStateRepository;
 
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -17,9 +18,19 @@ import java.util.concurrent.ConcurrentHashMap;
 @Slf4j
 public class WbCampaignScheduleControlNotifier {
 
+    /** Текст успешного запуска РК нашим биддером (расписание / UI биддера). */
+    public static final String START_BY_SCHEDULE_MESSAGE = "РК запущена по расписанию";
+
+    /** Текст обнаруженного запуска вне наших start-вызовов (кабинет WB и т.п.). */
+    public static final String START_ON_EXTERNAL_RESOURCE_MESSAGE = "РК запущена на стороннем ресурсе";
+
+    /** Сколько держим «ожидаемый наш старт», чтобы sync после start не писал сторонний запуск. */
+    private static final long EXPECTED_START_TTL_MS = 5 * 60 * 1000L;
+
     private final WbCampaignChangeLogService changeLogService;
     private final WbCampaignBudgetTimelineService timelineService;
     private final WbCampaignAutoBudgetSettingsRepository autoBudgetRepository;
+    private final WbCampaignManagementStateRepository managementStateRepository;
 
     /** Последняя категория сообщения в истории (ключ: cabinetId:advertId). */
     private final ConcurrentHashMap<String, String> lastHistoryCategory = new ConcurrentHashMap<>();
@@ -29,6 +40,11 @@ public class WbCampaignScheduleControlNotifier {
      * чтобы после фактического pause на WB в журнале была не голая «РК остановлена».
      */
     private final ConcurrentHashMap<String, String> pendingPauseReason = new ConcurrentHashMap<>();
+
+    /**
+     * Дедлайн (epoch ms), до которого переход в ACTIVE считается нашим стартом, а не сторонним.
+     */
+    private final ConcurrentHashMap<String, Long> expectedStartUntilMs = new ConcurrentHashMap<>();
 
     /**
      * Запуск поставлен в очередь.
@@ -73,13 +89,79 @@ public class WbCampaignScheduleControlNotifier {
     }
 
     /**
+     * Помечает, что сейчас идёт наш start: ближайший sync ACTIVE не писать как сторонний запуск.
+     */
+    public void rememberExpectedStart(Long advertId, Long cabinetId) {
+        if (advertId == null || cabinetId == null) {
+            return;
+        }
+        expectedStartUntilMs.put(
+                historyKey(cabinetId, advertId),
+                System.currentTimeMillis() + EXPECTED_START_TTL_MS
+        );
+    }
+
+    /**
      * Фактический успешный запуск (после выполнения события в очереди или прямого вызова).
      */
     public void onStartSucceededOnWb(Long advertId, Long cabinetId) {
-        lastHistoryCategory.remove(historyKey(cabinetId, advertId));
-        changeLogService.log(advertId, cabinetId, null, "РК запущена");
+        String key = historyKey(cabinetId, advertId);
+        lastHistoryCategory.remove(key);
+        expectedStartUntilMs.remove(key);
+        changeLogService.log(advertId, cabinetId, null, START_BY_SCHEDULE_MESSAGE);
         timelineService.recordStart(advertId, cabinetId);
-        log.info("РК advertId={} cabinetId={}: успешный запуск", advertId, cabinetId);
+        log.info("РК advertId={} cabinetId={}: {}", advertId, cabinetId, START_BY_SCHEDULE_MESSAGE);
+    }
+
+    /**
+     * Sync увидел переход в ACTIVE без нашего start (кабинет WB / другой инструмент).
+     * Пишет в историю только для РК с состоянием биддера; наш ожидаемый старт глушится.
+     */
+    public void onStartedDetectedOnWb(Long advertId, Long cabinetId) {
+        if (advertId == null || cabinetId == null) {
+            return;
+        }
+        if (consumeExpectedStart(cabinetId, advertId)) {
+            log.debug(
+                    "РК advertId={} cabinetId={}: ACTIVE после нашего start — сторонний запуск не пишем",
+                    advertId,
+                    cabinetId
+            );
+            return;
+        }
+        if (!managementStateRepository.existsById(advertId)) {
+            return;
+        }
+        String key = historyKey(cabinetId, advertId);
+        String category = "start_detected_external";
+        String prev = lastHistoryCategory.put(key, category);
+        if (category.equals(prev)) {
+            log.debug(
+                    "РК advertId={} cabinetId={}: сторонний запуск уже зафиксирован",
+                    advertId,
+                    cabinetId
+            );
+            return;
+        }
+        changeLogService.log(advertId, cabinetId, null, START_ON_EXTERNAL_RESOURCE_MESSAGE);
+        timelineService.recordStart(advertId, cabinetId);
+        log.info(
+                "РК advertId={} cabinetId={}: {}",
+                advertId,
+                cabinetId,
+                START_ON_EXTERNAL_RESOURCE_MESSAGE
+        );
+    }
+
+    /**
+     * Снимает флаг ожидаемого старта, если он ещё действует.
+     *
+     * @return {@code true}, если старт был помечен как наш
+     */
+    private boolean consumeExpectedStart(Long cabinetId, Long advertId) {
+        String key = historyKey(cabinetId, advertId);
+        Long untilMs = expectedStartUntilMs.remove(key);
+        return untilMs != null && untilMs >= System.currentTimeMillis();
     }
 
     /**
