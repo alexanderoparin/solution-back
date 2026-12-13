@@ -57,8 +57,9 @@ public class WbPromotionCampaignStartEventExecutor implements WbApiEventExecutor
                     .map(WbPromotionCampaign::getStatus)
                     .orElse(null);
             if (status != WbCampaignStatus.ACTIVE) {
-                startBudgetGuard.blockStartDueToNoBudget(payload.advertId(), cabinet.getId());
-                return WbApiEventExecutionResult.skippedNoBudget(WbCampaignStartBudgetGuard.NO_BUDGET_USER_MESSAGE);
+                // Лаг WB после start (ещё PAUSED) ≠ отсутствие бюджета; повторим событие без блокировки.
+                return WbApiEventExecutionResult.retryableError(
+                        "Статус на WB после start ещё не ACTIVE: " + status);
             }
 
             scheduleControlNotifier.onStartSucceededOnWb(payload.advertId(), cabinet.getId());

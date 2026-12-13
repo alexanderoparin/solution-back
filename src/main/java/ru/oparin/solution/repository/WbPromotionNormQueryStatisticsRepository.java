@@ -32,6 +32,22 @@ public interface WbPromotionNormQueryStatisticsRepository
 
     void deleteByCampaign_AdvertIdIn(List<Long> advertIds);
 
+    /**
+     * Удаляет пачку строк со статистической датой строго раньше {@code cutoff}.
+     *
+     * @return число удалённых строк
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+            DELETE FROM wb_promotion_norm_query_statistics
+            WHERE id IN (
+                SELECT id FROM wb_promotion_norm_query_statistics
+                WHERE date < :cutoff
+                LIMIT :batchSize
+            )
+            """, nativeQuery = true)
+    int deleteBatchByDateBefore(@Param("cutoff") LocalDate cutoff, @Param("batchSize") int batchSize);
+
     @Query("SELECT s.id FROM WbPromotionNormQueryStatistics s WHERE s.campaign.cabinet.id = :cabinetId")
     List<Long> findIdByCampaign_Cabinet_Id(@Param("cabinetId") Long cabinetId, Pageable pageable);
 

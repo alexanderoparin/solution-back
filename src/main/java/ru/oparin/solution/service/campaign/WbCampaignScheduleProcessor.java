@@ -308,6 +308,10 @@ public class WbCampaignScheduleProcessor {
                     scheduleControlNotifier.onStartFailed(advertId, cabinetId, result.message());
                 }
             }
+            case PENDING_ACTIVATION -> log.debug(
+                    "Запуск advertId={}: статус на WB ещё не ACTIVE, повтор на следующем тике: {}",
+                    advertId,
+                    result.message());
             case SKIPPED_ALREADY_PENDING -> { }
         }
     }
@@ -346,7 +350,7 @@ public class WbCampaignScheduleProcessor {
                 budgetTrailService.beginTrail(state);
             }
             case FAILED -> scheduleControlNotifier.onPauseFailed(advertId, cabinetId, result.message());
-            case SKIPPED_ALREADY_PENDING -> { }
+            case PENDING_ACTIVATION, SKIPPED_ALREADY_PENDING -> { }
         }
     }
 

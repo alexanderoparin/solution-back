@@ -82,12 +82,14 @@ public class WbPromotionCampaignControlService {
             applyStartOnWb(cabinet, advertId);
             WbPromotionCampaign afterStart = findCampaignOrThrow(cabinet.getId(), advertId);
             if (afterStart.getStatus() != WbCampaignStatus.ACTIVE) {
+                // WB часто ещё секунды держит «Пауза» после успешного start — это не «нет бюджета».
                 log.info(
-                        "После start РК advertId={} статус на WB={}, успех не подтверждаем",
+                        "После start РК advertId={} статус на WB={}, ждём подтверждения на следующем тике",
                         advertId,
                         afterStart.getStatus()
                 );
-                return ScheduleControlAttemptResult.failed(WbCampaignStartBudgetGuard.NO_BUDGET_USER_MESSAGE);
+                return ScheduleControlAttemptResult.pendingActivation(
+                        "Статус на WB после start: " + afterStart.getStatus());
             }
             return ScheduleControlAttemptResult.directSuccess();
         } catch (WbApiUnauthorizedScopeException e) {
