@@ -125,6 +125,7 @@ public class UserService {
         cabinet.setApiKey(newApiKey);
         cabinet = cabinetService.save(cabinet);
         cabinetService.clearPromotionWriteBlockIfPersisted(cabinet);
+        cabinetService.validateSellerCredentialsNow(cabinet);
     }
 
     /**

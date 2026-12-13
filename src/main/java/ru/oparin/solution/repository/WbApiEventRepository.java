@@ -170,6 +170,48 @@ public interface WbApiEventRepository extends JpaRepository<WbApiEvent, Long> {
             @Param("now") LocalDateTime now
     );
 
+    /**
+     * Кандидаты на авто-retry: первый «финал» ({@code attempt_count <= max_attempts}),
+     * только кабинеты с явно валидным WB-токеном ({@code is_valid = true}).
+     */
+    @Query(value = """
+            SELECT e2.id
+              FROM solution.wb_api_events e2
+             WHERE e2.status = 'FAILED_FINAL'
+               AND e2.attempt_count <= e2.max_attempts
+               AND EXISTS (
+                    SELECT 1
+                      FROM solution.cabinet_integrations ci
+                     WHERE ci.cabinet_id = e2.cabinet_id
+                       AND ci.integration_type = 'WB_API'
+                       AND ci.is_valid IS TRUE
+               )
+             ORDER BY e2.finished_at ASC NULLS FIRST, e2.id ASC
+             LIMIT :limit
+            """, nativeQuery = true)
+    List<Long> findEligibleFailedFinalIdsForAutoRetry(@Param("limit") int limit);
+
+    /**
+     * Переводит выбранные FAILED_FINAL в CREATED для немедленного повтора.
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update WbApiEvent e
+               set e.status = :toStatus,
+                   e.nextAttemptAt = :now,
+                   e.lastError = null,
+                   e.finishedAt = null,
+                   e.updatedAt = :now
+             where e.id in :ids
+               and e.status = :fromStatus
+            """)
+    int bulkRetryByIds(
+            @Param("ids") Collection<Long> ids,
+            @Param("fromStatus") WbApiEventStatus fromStatus,
+            @Param("toStatus") WbApiEventStatus toStatus,
+            @Param("now") LocalDateTime now
+    );
+
     @Query("""
             select case when count(e) > 0 then true else false end
               from WbApiEvent e

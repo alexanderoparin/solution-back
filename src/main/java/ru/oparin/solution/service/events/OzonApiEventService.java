@@ -661,9 +661,35 @@ public class OzonApiEventService {
         eventRepository.save(event);
     }
 
+    /**
+     * Массовый перевод FAILED_FINAL → CREATED (ручной / админка).
+     */
     @Transactional
     public int retryAllFailedFinalNow() {
         return eventRepository.bulkRetryByStatus(
+                OzonApiEventStatus.FAILED_FINAL,
+                OzonApiEventStatus.CREATED,
+                LocalDateTime.now()
+        );
+    }
+
+    /**
+     * Авто-retry по расписанию: ограниченная пачка без хронических и auth-ошибок.
+     *
+     * @param limit максимум событий за прогон
+     * @return число переведённых в CREATED
+     */
+    @Transactional
+    public int retryEligibleFailedFinalForSchedule(int limit) {
+        if (limit <= 0) {
+            return 0;
+        }
+        List<Long> ids = eventRepository.findEligibleFailedFinalIdsForAutoRetry(limit);
+        if (ids == null || ids.isEmpty()) {
+            return 0;
+        }
+        return eventRepository.bulkRetryByIds(
+                ids,
                 OzonApiEventStatus.FAILED_FINAL,
                 OzonApiEventStatus.CREATED,
                 LocalDateTime.now()

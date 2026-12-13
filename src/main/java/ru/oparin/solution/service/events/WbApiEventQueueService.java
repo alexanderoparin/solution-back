@@ -234,11 +234,35 @@ public class WbApiEventQueueService {
     }
 
     /**
-     * Массовый перевод FAILED_FINAL → CREATED.
+     * Массовый перевод FAILED_FINAL → CREATED (админка / ручной сброс).
      */
     @Transactional
     public int retryAllFailedFinalNow() {
         return eventRepository.bulkRetryByStatus(
+                WbApiEventStatus.FAILED_FINAL,
+                WbApiEventStatus.CREATED,
+                LocalDateTime.now()
+        );
+    }
+
+    /**
+     * Авто-retry по расписанию: только «свежий» финал без мёртвого токена, с лимитом пачки.
+     * Хронические таймауты (attempt ≫ max) и невалидные ключи не поднимаем — иначе пик CPU на часы.
+     *
+     * @param limit максимум событий за один прогон
+     * @return число переведённых в {@code CREATED}
+     */
+    @Transactional
+    public int retryEligibleFailedFinalForSchedule(int limit) {
+        if (limit <= 0) {
+            return 0;
+        }
+        List<Long> ids = eventRepository.findEligibleFailedFinalIdsForAutoRetry(limit);
+        if (ids == null || ids.isEmpty()) {
+            return 0;
+        }
+        return eventRepository.bulkRetryByIds(
+                ids,
                 WbApiEventStatus.FAILED_FINAL,
                 WbApiEventStatus.CREATED,
                 LocalDateTime.now()

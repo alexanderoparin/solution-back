@@ -78,6 +78,14 @@ public class CabinetService {
     @Autowired
     private CabinetService self;
 
+    @Lazy
+    @Autowired
+    private WbApiKeyService wbApiKeyService;
+
+    @Lazy
+    @Autowired
+    private OzonApiKeyService ozonApiKeyService;
+
     /**
      * Список кабинетов пользователя (продавца), отсортированный по дате создания (новые первые).
      */
@@ -403,18 +411,21 @@ public class CabinetService {
     @Transactional
     public CabinetDto update(Long cabinetId, Long userId, UpdateCabinetRequest request) {
         Cabinet cabinet = findCabinetByIdAndUserId(cabinetId, userId);
+        boolean sellerCredentialsChanged = false;
 
         if (request.getName() != null && !request.getName().isBlank()) {
             cabinet.setName(request.getName().trim());
         }
         if (request.getApiKey() != null) {
             resetValidationAndSetApiKey(cabinet, request.getApiKey());
+            sellerCredentialsChanged = true;
         }
         if (request.getTokenType() != null) {
             cabinet.setTokenType(request.getTokenType());
         }
         if (request.getOzonClientId() != null) {
             resetSellerClientId(cabinet, request.getOzonClientId());
+            sellerCredentialsChanged = true;
         }
         if (request.getOzonPerformanceClientId() != null) {
             resetPerformanceValidationAndSetClientId(cabinet, request.getOzonPerformanceClientId());
@@ -424,6 +435,9 @@ public class CabinetService {
         }
 
         cabinet = save(cabinet);
+        if (sellerCredentialsChanged) {
+            validateSellerCredentialsNow(cabinet);
+        }
         return toDto(cabinet);
     }
 
@@ -483,14 +497,17 @@ public class CabinetService {
     @Transactional
     public CabinetDto updateCredentials(Long cabinetId, UpdateCabinetRequest request) {
         Cabinet cabinet = findByIdWithUserOrThrow(cabinetId);
+        boolean sellerCredentialsChanged = false;
         if (request.getApiKey() != null) {
             resetValidationAndSetApiKey(cabinet, request.getApiKey());
+            sellerCredentialsChanged = true;
         }
         if (request.getTokenType() != null && cabinet.getMarketplaceType() == MarketplaceType.WB) {
             cabinet.setTokenType(request.getTokenType());
         }
         if (request.getOzonClientId() != null && cabinet.getMarketplaceType() == MarketplaceType.OZON) {
             resetSellerClientId(cabinet, request.getOzonClientId());
+            sellerCredentialsChanged = true;
         }
         if (request.getOzonPerformanceClientId() != null && cabinet.getMarketplaceType() == MarketplaceType.OZON) {
             resetPerformanceValidationAndSetClientId(cabinet, request.getOzonPerformanceClientId());
@@ -505,8 +522,25 @@ public class CabinetService {
             );
         }
         cabinet = save(cabinet);
+        if (sellerCredentialsChanged) {
+            validateSellerCredentialsNow(cabinet);
+        }
         cabinetIntegrationMirrorService.overlayOntoCabinet(cabinet);
         return toDto(cabinet);
+    }
+
+    /**
+     * Сразу после смены Seller API credentials проверяет ключ у маркетплейса и пишет {@code is_valid}.
+     */
+    public void validateSellerCredentialsNow(Cabinet cabinet) {
+        if (cabinet == null) {
+            return;
+        }
+        if (cabinet.getMarketplaceType() == MarketplaceType.OZON) {
+            ozonApiKeyService.validateApiKeyByCabinet(cabinet);
+            return;
+        }
+        wbApiKeyService.validateApiKeyByCabinet(cabinet);
     }
 
     /**
@@ -527,13 +561,18 @@ public class CabinetService {
     @Transactional
     public CabinetDto updateApiKey(Long cabinetId, String apiKey, CabinetTokenType tokenType) {
         Cabinet cabinet = findByIdWithUserOrThrow(cabinetId);
+        boolean sellerCredentialsChanged = false;
         if (apiKey != null) {
             resetValidationAndSetApiKey(cabinet, apiKey);
+            sellerCredentialsChanged = true;
         }
         if (tokenType != null) {
             cabinet.setTokenType(tokenType);
         }
         cabinet = save(cabinet);
+        if (sellerCredentialsChanged) {
+            validateSellerCredentialsNow(cabinet);
+        }
         return toDto(cabinet);
     }
 

@@ -406,11 +406,22 @@ public class WbApiEventService {
     }
 
     /**
-     * Массовый перевод FAILED_FINAL → CREATED.
+     * Массовый перевод FAILED_FINAL → CREATED (ручной / админка).
      */
     @Transactional
     public int retryAllFailedFinalNow() {
         return queueService.retryAllFailedFinalNow();
+    }
+
+    /**
+     * Авто-retry по расписанию: ограниченная пачка без хронических и auth-ошибок.
+     *
+     * @param limit максимум событий за прогон
+     * @return число переведённых в CREATED
+     */
+    @Transactional
+    public int retryEligibleFailedFinalForSchedule(int limit) {
+        return queueService.retryEligibleFailedFinalForSchedule(limit);
     }
 
     /**
