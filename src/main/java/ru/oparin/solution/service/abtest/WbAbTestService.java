@@ -347,6 +347,133 @@ public class WbAbTestService {
     }
 
     /**
+     * Добавляет новые варианты фото к запущенному / запускающемуся тесту.
+     * Control (исходное фото) не трогаем — только загруженные пользователем файлы.
+     */
+    @Transactional
+    public WbAbTestDto addVariants(Long cabinetId, Long testId, List<MultipartFile> variantFiles) {
+        WbAbTest test = requireTest(cabinetId, testId);
+        requireEditableVariants(test);
+        long nonEmpty = variantFiles == null ? 0 : variantFiles.stream().filter(f -> f != null && !f.isEmpty()).count();
+        if (nonEmpty < 1) {
+            throw new IllegalArgumentException("Загрузите хотя бы один файл фото");
+        }
+
+        List<WbAbTestVariant> existing = abTestVariantRepository.findByAbTestIdOrderBySortOrderAsc(testId);
+        int order = existing.stream()
+                .map(WbAbTestVariant::getSortOrder)
+                .filter(Objects::nonNull)
+                .max(Integer::compareTo)
+                .orElse(0) + 1;
+
+        int added = 0;
+        if (variantFiles != null) {
+            for (MultipartFile file : variantFiles) {
+                if (file == null || file.isEmpty()) {
+                    continue;
+                }
+                String storedName = storeUpload(file);
+                abTestVariantRepository.save(WbAbTestVariant.builder()
+                        .abTestId(test.getId())
+                        .sortOrder(order++)
+                        .control(false)
+                        .storedFileName(storedName)
+                        .photoUrl(null)
+                        .previewUrl(null)
+                        .build());
+                added++;
+            }
+        }
+        if (added < 1) {
+            throw new IllegalArgumentException("Загрузите хотя бы один файл фото");
+        }
+        log.info("Добавлены варианты А/Б-теста: testId={}, added={}", testId, added);
+        return toDto(requireTest(cabinetId, testId));
+    }
+
+    /**
+     * Удаляет вариант фото из теста (не control). Минимум два варианта должны остаться.
+     * Если удаляем активный на WB — переключаем активный на другой и ставим apply в очередь.
+     */
+    @Transactional
+    public WbAbTestDto deleteVariant(Long cabinetId, Long testId, Long variantId) {
+        WbAbTest test = requireTest(cabinetId, testId);
+        requireEditableVariants(test);
+        WbAbTestVariant variant = abTestVariantRepository.findByIdAndAbTestId(variantId, testId)
+                .orElseThrow(() -> new IllegalArgumentException("Вариант не найден"));
+        if (variant.isControl()) {
+            throw new IllegalArgumentException("Нельзя удалить исходное (контрольное) фото");
+        }
+
+        List<WbAbTestVariant> all = abTestVariantRepository.findByAbTestIdOrderBySortOrderAsc(testId);
+        if (all.size() <= 2) {
+            throw new IllegalArgumentException("Должно остаться минимум два варианта фото");
+        }
+
+        boolean wasActive = Objects.equals(test.getActiveVariantId(), variantId);
+        List<WbAbTestVariant> remaining = all.stream()
+                .filter(v -> !v.getId().equals(variantId))
+                .toList();
+
+        if (wasActive) {
+            List<WbAbTestVariant> pool = remaining.stream().filter(v -> !v.isPaused()).toList();
+            if (pool.isEmpty()) {
+                pool = remaining;
+            }
+            WbAbTestVariant next = pool.get(0);
+            test.setActiveVariantId(next.getId());
+            test.setActiveSinceViews(next.getViews());
+            abTestRepository.save(test);
+            if (test.getStatus() == WbAbTestStatus.ENABLED) {
+                wbApiEventService.enqueueWbAbTestApplyPhoto(
+                        test.getCabinetId(),
+                        test.getId(),
+                        next.getId(),
+                        "DELETE_VARIANT",
+                        false,
+                        "AB_TEST_DELETE_VARIANT"
+                );
+            }
+        }
+
+        deleteStoredVariantFiles(variant.getStoredFileName());
+        abTestVariantRepository.delete(variant);
+        log.info("Удалён вариант А/Б-теста: testId={}, variantId={}", testId, variantId);
+        return toDto(requireTest(cabinetId, testId));
+    }
+
+    /**
+     * Редактирование состава вариантов доступно только для активного / запускающегося теста.
+     */
+    private void requireEditableVariants(WbAbTest test) {
+        if (test.getStatus() == WbAbTestStatus.DISABLED) {
+            throw new IllegalArgumentException("Нельзя менять фото завершённого теста");
+        }
+    }
+
+    /**
+     * Удаляет оригинал и кэш UI-превью варианта с диска (best-effort).
+     */
+    private void deleteStoredVariantFiles(String storedFileName) {
+        if (storedFileName == null || storedFileName.isBlank()) {
+            return;
+        }
+        try {
+            Path uploadsRoot = Paths.get(uploadsDirectory).toAbsolutePath().normalize();
+            Path original = Paths.get(uploadsDirectory).resolve(storedFileName).normalize();
+            if (!original.toAbsolutePath().normalize().startsWith(uploadsRoot)) {
+                log.warn("Пропуск удаления: путь вне uploads: {}", storedFileName);
+                return;
+            }
+            Files.deleteIfExists(original);
+            Files.deleteIfExists(original.resolveSibling(original.getFileName().toString() + ".ui2.jpg"));
+            Files.deleteIfExists(original.resolveSibling(original.getFileName().toString() + ".ui.jpg"));
+        } catch (IOException e) {
+            log.warn("Не удалось удалить файлы варианта {}: {}", storedFileName, e.getMessage());
+        }
+    }
+
+    /**
      * Применяет поля настроек к сущности и пересчитывает {@code endsAt}.
      * Срок BY_DURATION считается от {@code startedAt} (длительность теста с момента запуска).
      */

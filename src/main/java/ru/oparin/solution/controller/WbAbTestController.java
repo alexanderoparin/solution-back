@@ -140,6 +140,45 @@ public class WbAbTestController {
     }
 
     /**
+     * Добавление вариантов фото к существующему тесту (multipart {@code files}).
+     */
+    @PostMapping(value = "/{id}/variants", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<WbAbTestDto> addVariants(
+            @PathVariable Long id,
+            @RequestPart("files") MultipartFile[] files,
+            @RequestParam(required = false) Long sellerId,
+            @RequestParam(required = false) Long cabinetId,
+            Authentication authentication
+    ) {
+        SellerContextService.SellerContext ctx = sellerContextService.createContext(
+                authentication, sellerId, cabinetId, CabinetAccessSection.AD_CAMPAIGNS);
+        if (ctx.cabinet() == null) {
+            return ResponseEntity.badRequest().build();
+        }
+        List<MultipartFile> fileList = files != null ? Arrays.asList(files) : List.of();
+        return ResponseEntity.ok(abTestService.addVariants(ctx.cabinet().getId(), id, fileList));
+    }
+
+    /**
+     * Удаление варианта фото (не control; минимум два варианта должны остаться).
+     */
+    @DeleteMapping("/{id}/variants/{variantId}")
+    public ResponseEntity<WbAbTestDto> deleteVariant(
+            @PathVariable Long id,
+            @PathVariable Long variantId,
+            @RequestParam(required = false) Long sellerId,
+            @RequestParam(required = false) Long cabinetId,
+            Authentication authentication
+    ) {
+        SellerContextService.SellerContext ctx = sellerContextService.createContext(
+                authentication, sellerId, cabinetId, CabinetAccessSection.AD_CAMPAIGNS);
+        if (ctx.cabinet() == null) {
+            return ResponseEntity.badRequest().build();
+        }
+        return ResponseEntity.ok(abTestService.deleteVariant(ctx.cabinet().getId(), id, variantId));
+    }
+
+    /**
      * Пауза / снятие паузы варианта (исключение из ротации).
      */
     @PatchMapping("/{id}/variants/{variantId}/pause")
