@@ -309,6 +309,32 @@ public class UsersManagementController {
     }
 
     /**
+     * Удаление только кабинета (без удаления пользователя). Только ADMIN.
+     * Кабинет сразу скрывается из списков, очистка данных — в фоне.
+     */
+    @DeleteMapping("/cabinets/{cabinetId}")
+    public ResponseEntity<MessageResponse> deleteCabinet(
+            @PathVariable Long cabinetId,
+            Authentication authentication
+    ) {
+        User currentUser = getCurrentUser(authentication);
+        if (!isAdmin(currentUser)) {
+            return forbiddenMessageResponse(MESSAGE_ADMIN_ONLY);
+        }
+        log.info(
+                "[Удаление кабинета] ADMIN-запрос: cabinetId={}, инициатор: {} ({})",
+                cabinetId,
+                currentUser.getEmail(),
+                currentUser.getId()
+        );
+        cabinetService.requestDeletionByAdmin(cabinetId, currentUser);
+        return ResponseEntity.accepted()
+                .body(MessageResponse.builder()
+                        .message("Удаление кабинета запущено. Кабинет исчезнет из списка, очистка данных займёт несколько минут.")
+                        .build());
+    }
+
+    /**
      * Принудительный запуск обновления данных для указанного кабинета.
      * Ограничение 6 ч и даты считаются по этому кабинету.
      * Доступно для ADMIN и MANAGER (кабинет должен принадлежать селлеру, к которому есть доступ).

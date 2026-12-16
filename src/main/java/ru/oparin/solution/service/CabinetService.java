@@ -701,6 +701,32 @@ public class CabinetService {
     }
 
     /**
+     * Удаление кабинета администратором (без смены владельца пользователя).
+     * Тот же фоновый пайплайн, что у владельца.
+     *
+     * @param cabinetId ID кабинета
+     * @param admin текущий ADMIN
+     */
+    public void requestDeletionByAdmin(Long cabinetId, User admin) {
+        if (admin == null || admin.getRole() != Role.ADMIN) {
+            throw new UserException("Только администратор может удалить чужой кабинет", HttpStatus.FORBIDDEN);
+        }
+        Cabinet cabinet = findByIdWithUserOrThrow(cabinetId);
+        Long ownerId = cabinet.getUser() != null ? cabinet.getUser().getId() : null;
+        if (ownerId == null) {
+            throw new UserException(CABINET_NOT_FOUND, HttpStatus.NOT_FOUND);
+        }
+        log.info(
+                "[Удаление кабинета] Запрос от ADMIN {} (userId={}): cabinetId={}, ownerUserId={}",
+                admin.getEmail(),
+                admin.getId(),
+                cabinetId,
+                ownerId
+        );
+        requestDeletion(cabinetId, ownerId);
+    }
+
+    /**
      * Атомарно ставит отметку «удаление начато». 0 — кабинет уже в очереди.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
