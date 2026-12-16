@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.*;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 /**
@@ -39,10 +40,10 @@ public class WbOrdersResponse {
         private Long nmId;
 
         /**
-         * СПП (Скидка постоянного покупателя) в процентах.
+         * Скидка WB (бывш. СПП) в процентах из API заказов.
          */
         @JsonProperty("spp")
-        private Integer spp;
+        private BigDecimal spp;
 
         /**
          * Дата заказа.

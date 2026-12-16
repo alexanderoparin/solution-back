@@ -1,11 +1,7 @@
 package ru.oparin.solution.dto.analytics;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Getter;
-import lombok.NoArgsConstructor;
-import lombok.Setter;
+import lombok.*;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -117,20 +113,17 @@ public class DailyDataDto {
     private BigDecimal priceWithWbClub;
 
     /**
-     * Цена с СПП (Скидка постоянного покупателя) в рублях.
-     * СПП - это скидка, которую дает сам Wildberries постоянным покупателям.
+     * Цена со средним СПП (валюта кабинета): цена с WB Клубом минус среднее СПП в валюте.
      */
     private BigDecimal priceWithSpp;
 
     /**
-     * СПП (Скидка постоянного покупателя) в рублях.
-     * Рассчитывается как: Цена со скидкой WB Клуба - Цена с СПП.
+     * Среднее СПП в валюте кабинета: цена с WB Клубом × средний СПП % / 100.
      */
     private BigDecimal sppAmount;
 
     /**
-     * СПП (Скидка постоянного покупателя) в процентах.
-     * Рассчитывается как: (СПП руб / Цена со скидкой WB Клуба) × 100.
+     * Средний СПП за день в процентах (до сотых), из заказов WB.
      */
     private BigDecimal sppPercent;
 }

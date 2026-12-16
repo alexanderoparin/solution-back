@@ -87,11 +87,10 @@ public class WbProductPriceHistory {
     private Integer discount;
 
     /**
-     * Скидка СПП (Скидка постоянного покупателя) в процентах.
-     * СПП - это скидка, которую дает сам Wildberries постоянным покупателям.
+     * Средний СПП (скидка WB) в процентах за день по заказам, до сотых.
      */
-    @Column(name = "spp_discount")
-    private Integer sppDiscount;
+    @Column(name = "spp_discount", precision = 10, scale = 2)
+    private BigDecimal sppDiscount;
 
     /**
      * Скидка WB Клуба (%).

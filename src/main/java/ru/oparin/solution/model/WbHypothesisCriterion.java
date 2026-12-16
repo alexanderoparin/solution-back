@@ -18,7 +18,7 @@ public enum WbHypothesisCriterion {
     AVG_POS("avg_pos", "Средние позиции", true),
     CART_CONVERSION("cart_conversion", "Конверсия в корзину", false),
     ORDER_CONVERSION("order_conversion", "Конверсия в заказ", false),
-    SPP("spp", "СПП", false);
+    SPP("spp", "Среднее СПП", false);
 
     private final String key;
     private final String labelRu;

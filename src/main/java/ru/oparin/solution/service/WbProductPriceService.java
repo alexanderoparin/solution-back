@@ -88,7 +88,7 @@ public class WbProductPriceService {
             if (rows.size() < 2) {
                 continue;
             }
-            Integer spp = rows.stream()
+            BigDecimal spp = rows.stream()
                     .map(WbProductPriceHistory::getSppDiscount)
                     .filter(Objects::nonNull)
                     .findFirst()
@@ -259,27 +259,28 @@ public class WbProductPriceService {
     }
 
     /**
-     * Обновляет поле sppDiscount для записей цен за указанную дату на основе данных из заказов.
-     * 
-     * @param sppByNmId Map, где ключ - nmId, значение - spp (скидка СПП в процентах)
-     * @param date дата, за которую нужно обновить цены
+     * Обновляет поле sppDiscount для записей цен за указанную дату.
+     * Значение — средний СПП (%) по заказам за день (см. {@code WbProductPricesSyncService}).
+     *
+     * @param sppByNmId Map: nmId → средний СПП в процентах (до сотых)
+     * @param date дата снимка цен
      */
     @Transactional
-    public void updateSppDiscount(java.util.Map<Long, Integer> sppByNmId, LocalDate date) {
+    public void updateSppDiscount(java.util.Map<Long, BigDecimal> sppByNmId, LocalDate date) {
         updateSppDiscount(sppByNmId, date, null);
     }
 
     @Transactional
-    public void updateSppDiscount(java.util.Map<Long, Integer> sppByNmId, LocalDate date, Long cabinetId) {
+    public void updateSppDiscount(java.util.Map<Long, BigDecimal> sppByNmId, LocalDate date, Long cabinetId) {
         if (sppByNmId == null || sppByNmId.isEmpty()) {
             log.warn("Нет данных СПП для обновления за дату {}", date);
             return;
         }
 
         int updatedCount = 0;
-        for (java.util.Map.Entry<Long, Integer> entry : sppByNmId.entrySet()) {
+        for (java.util.Map.Entry<Long, BigDecimal> entry : sppByNmId.entrySet()) {
             Long nmId = entry.getKey();
-            Integer sppDiscount = entry.getValue();
+            BigDecimal sppDiscount = entry.getValue();
 
             if (nmId == null || sppDiscount == null) {
                 continue;

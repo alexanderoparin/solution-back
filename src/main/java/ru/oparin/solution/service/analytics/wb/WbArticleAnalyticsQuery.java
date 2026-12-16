@@ -275,7 +275,7 @@ public class WbArticleAnalyticsQuery {
                                 .priceWithWbClub(price.getClubDiscountedPrice());
 
                         if (price.getSppDiscount() != null && price.getClubDiscountedPrice() != null) {
-                            BigDecimal sppPercent = BigDecimal.valueOf(price.getSppDiscount());
+                            BigDecimal sppPercent = price.getSppDiscount();
                             builder.sppPercent(sppPercent);
 
                             BigDecimal sppAmount = price.getClubDiscountedPrice()

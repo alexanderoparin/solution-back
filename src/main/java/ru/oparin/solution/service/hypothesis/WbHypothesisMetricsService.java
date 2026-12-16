@@ -236,11 +236,11 @@ public class WbHypothesisMetricsService {
         BigDecimal sum = BigDecimal.ZERO;
         int days = 0;
         for (List<WbProductPriceHistory> dayRows : byDate.values()) {
-            Integer spp = pickDaySpp(dayRows);
+            BigDecimal spp = pickDaySpp(dayRows);
             if (spp == null) {
                 continue;
             }
-            sum = sum.add(BigDecimal.valueOf(spp));
+            sum = sum.add(spp);
             days++;
         }
         if (days == 0) {
@@ -249,7 +249,7 @@ public class WbHypothesisMetricsService {
         return sum.divide(BigDecimal.valueOf(days), SCALE, RoundingMode.HALF_UP);
     }
 
-    private static Integer pickDaySpp(List<WbProductPriceHistory> dayRows) {
+    private static BigDecimal pickDaySpp(List<WbProductPriceHistory> dayRows) {
         for (WbProductPriceHistory row : dayRows) {
             if (row.getSizeId() == null && row.getSppDiscount() != null) {
                 return row.getSppDiscount();

@@ -19,6 +19,8 @@ import ru.oparin.solution.service.wb.WbApiCategory;
 import ru.oparin.solution.service.wb.WbOrdersApiClient;
 import ru.oparin.solution.service.wb.WbProductsApiClient;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.net.UnknownHostException;
 import java.time.LocalDate;
 import java.util.*;
@@ -82,8 +84,8 @@ public class WbProductPricesSyncService {
     }
 
     /**
-     * Обновляет СПП (скидку постоянного покупателя) из заказов WB за вчерашнюю дату.
-     * Загружает заказы за дату, извлекает значения СПП по артикулам и обновляет историю цен кабинета.
+     * Обновляет СПП из заказов WB за вчерашнюю дату.
+     * По каждому артикулу сохраняется средний {@code spp} (%) по всем заказам за день, до сотых.
      *
      * @param cabinet кабинет, для которого обновляется СПП
      * @param apiKey  API-ключ WB для доступа к API заказов
@@ -102,15 +104,15 @@ public class WbProductPricesSyncService {
             log.info("Получено заказов за дату {}: {} для кабинета (ID: {})", date, orders.size(), cabinet.getId());
 
             SppExtractionResult sppResult = extractSppByNmIdFromOrders(orders);
-            logConflictingSppIfAny(sppResult.sppValuesByNmId(), sppResult.sppLastValueByNmId(), date);
+            logVaryingSppIfAny(sppResult.sppValuesByNmId(), sppResult.sppAverageByNmId(), date);
 
-            if (sppResult.sppLastValueByNmId().isEmpty()) {
+            if (sppResult.sppAverageByNmId().isEmpty()) {
                 log.warn("Не найдено валидных данных СПП в заказах за дату {} для кабинета (ID: {})", date, cabinet.getId());
                 return;
             }
 
-            log.info("Найдено {} уникальных артикулов с данными СПП для обновления", sppResult.sppLastValueByNmId().size());
-            productPriceService.updateSppDiscount(sppResult.sppLastValueByNmId(), date, cabinet.getId());
+            log.info("Найдено {} уникальных артикулов с данными СПП для обновления", sppResult.sppAverageByNmId().size());
+            productPriceService.updateSppDiscount(sppResult.sppAverageByNmId(), date, cabinet.getId());
             log.info("Завершено обновление СПП из заказов за дату {} для кабинета (ID: {})", date, cabinet.getId());
             cabinetScopeStatusService.recordSuccess(cabinet.getId(), WbApiCategory.STATISTICS);
         } catch (WbApiUnauthorizedScopeException e) {
@@ -188,30 +190,53 @@ public class WbProductPricesSyncService {
         }
     }
 
+    /**
+     * По каждому nmId считает средний СПП (%) по всем заказам за день, округление до сотых.
+     */
     private static SppExtractionResult extractSppByNmIdFromOrders(List<WbOrdersResponse.Order> orders) {
-        Map<Long, Integer> sppLastValueByNmId = new HashMap<>();
-        Map<Long, Set<Integer>> sppValuesByNmId = new HashMap<>();
+        Map<Long, List<BigDecimal>> sppSamplesByNmId = new HashMap<>();
 
         for (WbOrdersResponse.Order order : orders) {
             if (order.getNmId() != null && order.getSpp() != null) {
-                Long nmId = order.getNmId();
-                Integer spp = order.getSpp();
-                sppValuesByNmId.computeIfAbsent(nmId, k -> new HashSet<>()).add(spp);
-                sppLastValueByNmId.put(nmId, spp);
+                sppSamplesByNmId.computeIfAbsent(order.getNmId(), ignored -> new ArrayList<>()).add(order.getSpp());
             }
         }
 
-        return new SppExtractionResult(sppLastValueByNmId, sppValuesByNmId);
+        Map<Long, BigDecimal> sppAverageByNmId = new HashMap<>();
+        Map<Long, Set<BigDecimal>> sppValuesByNmId = new HashMap<>();
+        for (Map.Entry<Long, List<BigDecimal>> entry : sppSamplesByNmId.entrySet()) {
+            List<BigDecimal> samples = entry.getValue();
+            BigDecimal sum = BigDecimal.ZERO;
+            Set<BigDecimal> distinct = new HashSet<>();
+            for (BigDecimal spp : samples) {
+                sum = sum.add(spp);
+                distinct.add(spp);
+            }
+            BigDecimal averagePercent = sum.divide(
+                    BigDecimal.valueOf(samples.size()),
+                    2,
+                    RoundingMode.HALF_UP
+            );
+            sppAverageByNmId.put(entry.getKey(), averagePercent);
+            sppValuesByNmId.put(entry.getKey(), distinct);
+        }
+
+        return new SppExtractionResult(sppAverageByNmId, sppValuesByNmId);
     }
 
-    private static void logConflictingSppIfAny(
-            Map<Long, Set<Integer>> sppValuesByNmId,
-            Map<Long, Integer> sppLastValueByNmId,
+    private static void logVaryingSppIfAny(
+            Map<Long, Set<BigDecimal>> sppValuesByNmId,
+            Map<Long, BigDecimal> sppAverageByNmId,
             LocalDate date) {
-        for (Map.Entry<Long, Set<Integer>> entry : sppValuesByNmId.entrySet()) {
+        for (Map.Entry<Long, Set<BigDecimal>> entry : sppValuesByNmId.entrySet()) {
             if (entry.getValue().size() > 1) {
-                log.warn("Разные значения СПП для товара nmId={} за дату {}: {}. Используется последнее: {}",
-                        entry.getKey(), date, entry.getValue(), sppLastValueByNmId.get(entry.getKey()));
+                log.info(
+                        "Разные значения СПП для товара nmId={} за дату {}: {}. Сохраняется среднее: {}",
+                        entry.getKey(),
+                        date,
+                        entry.getValue(),
+                        sppAverageByNmId.get(entry.getKey())
+                );
             }
         }
     }
@@ -241,7 +266,7 @@ public class WbProductPricesSyncService {
     }
 
     private record SppExtractionResult(
-            Map<Long, Integer> sppLastValueByNmId,
-            Map<Long, Set<Integer>> sppValuesByNmId
+            Map<Long, BigDecimal> sppAverageByNmId,
+            Map<Long, Set<BigDecimal>> sppValuesByNmId
     ) {}
 }
