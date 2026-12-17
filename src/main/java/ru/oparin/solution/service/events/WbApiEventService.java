@@ -414,6 +414,14 @@ public class WbApiEventService {
     }
 
     /**
+     * Массовый перевод CANCELLED → CREATED (ручной / админка).
+     */
+    @Transactional
+    public int retryAllCancelledNow() {
+        return queueService.retryAllCancelledNow();
+    }
+
+    /**
      * Авто-retry по расписанию: ограниченная пачка без хронических и auth-ошибок.
      *
      * @param limit максимум событий за прогон

@@ -674,6 +674,18 @@ public class OzonApiEventService {
     }
 
     /**
+     * Массовый перевод CANCELLED → CREATED (ручной / админка).
+     */
+    @Transactional
+    public int retryAllCancelledNow() {
+        return eventRepository.bulkRetryByStatus(
+                OzonApiEventStatus.CANCELLED,
+                OzonApiEventStatus.CREATED,
+                LocalDateTime.now()
+        );
+    }
+
+    /**
      * Авто-retry по расписанию: ограниченная пачка без хронических и auth-ошибок.
      *
      * @param limit максимум событий за прогон

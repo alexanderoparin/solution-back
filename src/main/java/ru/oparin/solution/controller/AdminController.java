@@ -195,6 +195,15 @@ public class AdminController {
         ));
     }
 
+    @PostMapping("/wb-events/retry-cancelled")
+    public ResponseEntity<Map<String, String>> retryAllCancelledWbEvents() {
+        int updated = wbApiEventService.retryAllCancelledNow();
+        return ResponseEntity.ok(Map.of(
+                "message", "Отменённые события отправлены на повторное выполнение",
+                "updatedCount", String.valueOf(updated)
+        ));
+    }
+
     @PostMapping("/wb-events/{eventId}/cancel")
     public ResponseEntity<Map<String, String>> cancelWbEvent(@PathVariable Long eventId) {
         wbApiEventService.cancel(eventId);
@@ -250,6 +259,15 @@ public class AdminController {
         int updated = ozonApiEventService.retryAllFailedFinalNow();
         return ResponseEntity.ok(Map.of(
                 "message", "События отправлены на повторное выполнение",
+                "updatedCount", String.valueOf(updated)
+        ));
+    }
+
+    @PostMapping("/ozon-events/retry-cancelled")
+    public ResponseEntity<Map<String, String>> retryAllCancelledOzonEvents() {
+        int updated = ozonApiEventService.retryAllCancelledNow();
+        return ResponseEntity.ok(Map.of(
+                "message", "Отменённые события отправлены на повторное выполнение",
                 "updatedCount", String.valueOf(updated)
         ));
     }

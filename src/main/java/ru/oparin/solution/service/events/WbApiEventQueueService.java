@@ -246,6 +246,18 @@ public class WbApiEventQueueService {
     }
 
     /**
+     * Массовый перевод CANCELLED → CREATED (админка / ручной сброс после снятия очереди).
+     */
+    @Transactional
+    public int retryAllCancelledNow() {
+        return eventRepository.bulkRetryByStatus(
+                WbApiEventStatus.CANCELLED,
+                WbApiEventStatus.CREATED,
+                LocalDateTime.now()
+        );
+    }
+
+    /**
      * Авто-retry по расписанию: только «свежий» финал без мёртвого токена, с лимитом пачки.
      * Хронические таймауты (attempt ≫ max) и невалидные ключи не поднимаем — иначе пик CPU на часы.
      *
