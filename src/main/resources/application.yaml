@@ -123,9 +123,11 @@ app:
     max-file-size: 31457280  # 30 MB по умолчанию
     cleanup-enabled: true
     orphan-min-age-hours: 1  # не трогать свежезагруженные файлы (окно между copy и save в БД)
-  # Еженедельная очистка крупных таблиц (вс 20:00 МСК). Задачи — бины RetentionCleanupTask.
+  # Еженедельная очистка крупных таблиц. Задачи — бины RetentionCleanupTask.
+  # DELETE: вс 20:00 МСК. VACUUM FULL тех же таблиц: вс 21:00 МСК.
   retention-cleanup:
     enabled: ${APP_RETENTION_CLEANUP_ENABLED:true}
+    vacuum-full-enabled: ${APP_RETENTION_VACUUM_FULL_ENABLED:true}
   ab-test:
     min-views-per-variant: 1000
     leader-relative-lift: 0.10
