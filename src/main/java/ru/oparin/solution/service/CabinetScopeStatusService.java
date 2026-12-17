@@ -12,6 +12,7 @@ import ru.oparin.solution.repository.CabinetRepository;
 import ru.oparin.solution.repository.CabinetScopeStatusRepository;
 import ru.oparin.solution.service.ozon.OzonApiCategory;
 import ru.oparin.solution.service.wb.WbApiCategory;
+import ru.oparin.solution.util.WbTokenAuthErrors;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -119,8 +120,7 @@ public class CabinetScopeStatusService {
             return false;
         }
         String lower = errorMessage.toLowerCase(Locale.ROOT);
-        return lower.contains("401")
-                || lower.contains("unauthorized")
+        return WbTokenAuthErrors.isUnauthorizedMessage(errorMessage)
                 || lower.contains("token scope not allowed");
     }
 

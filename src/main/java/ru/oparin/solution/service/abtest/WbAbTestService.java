@@ -30,6 +30,7 @@ import ru.oparin.solution.service.events.WbApiEventService;
 import ru.oparin.solution.service.events.payload.WbAbTestStartPayload;
 import ru.oparin.solution.service.events.payload.WbAbTestStartStep;
 import ru.oparin.solution.service.wb.WbContentApiClient;
+import ru.oparin.solution.util.WbTokenAuthErrors;
 
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
@@ -94,11 +95,7 @@ public class WbAbTestService {
      * {@code true}, если текст ошибки указывает на 401 Unauthorized.
      */
     public static boolean isWbUnauthorizedTokenMessage(String message) {
-        if (message == null || message.isBlank()) {
-            return false;
-        }
-        String lower = message.toLowerCase(Locale.ROOT);
-        return lower.contains("401") || lower.contains("unauthorized");
+        return WbTokenAuthErrors.isUnauthorizedMessage(message);
     }
 
     private final WbAbTestRepository abTestRepository;

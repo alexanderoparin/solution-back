@@ -5,6 +5,7 @@ import org.springframework.web.client.RestClientResponseException;
 import ru.oparin.solution.exception.WbApiUnauthorizedScopeException;
 
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * Распознавание 401 / отозванного токена WB для очереди событий.
@@ -13,6 +14,12 @@ public final class WbTokenAuthErrors {
 
     public static final String INVALID_KEY_USER_MESSAGE =
             "API-токен WB отозван или невалиден. Обновите ключ в настройках кабинета.";
+
+    /**
+     * HTTP-статус 401 в тексте: не подстрока requestId/UUID вроде {@code 0db401aa}.
+     * Границы — не hex-символ ({@code 0-9a-f}).
+     */
+    private static final Pattern HTTP_401_IN_MESSAGE = Pattern.compile("(^|[^0-9a-f])401([^0-9a-f]|$)");
 
     private WbTokenAuthErrors() {
     }
@@ -72,15 +79,28 @@ public final class WbTokenAuthErrors {
                 || lower.contains("api ключ невалиден")
                 || lower.contains("ключ отклонён")
                 || lower.contains("[no body]")
-                || ((lower.contains("401") || lower.contains("unauthorized")) && !isScopeOnlyDenied(lower));
+                || ((containsHttp401(lower) || lower.contains("unauthorized")) && !isScopeOnlyDenied(lower));
     }
 
+    /**
+     * Текст похож на 401 Unauthorized (не на 500 с {@code 401} внутри requestId).
+     */
     public static boolean isUnauthorizedMessage(String message) {
         if (message == null || message.isBlank()) {
             return false;
         }
         String lower = message.toLowerCase(Locale.ROOT);
-        return lower.contains("401") || lower.contains("unauthorized");
+        return containsHttp401(lower) || lower.contains("unauthorized");
+    }
+
+    /**
+     * Есть ли в тексте HTTP 401, а не фрагмент hex/UUID.
+     */
+    static boolean containsHttp401(String lowerMessages) {
+        if (lowerMessages == null || lowerMessages.isBlank()) {
+            return false;
+        }
+        return HTTP_401_IN_MESSAGE.matcher(lowerMessages).find();
     }
 
     private static boolean isScopeOnlyDenied(String lowerMessages) {
