@@ -48,7 +48,7 @@ public class WbAbTestOrchestrator {
         }
 
         if (shouldStopByDuration(test) || shouldStopByTrust(test)) {
-            abTestService.enqueueFinish(test, test.getStopMode().name());
+            abTestService.enqueueFinish(test, WbAbTestStopReason.valueOf(test.getStopMode().name()), null);
             return;
         }
 

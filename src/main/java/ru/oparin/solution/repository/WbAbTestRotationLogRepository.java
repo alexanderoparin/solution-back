@@ -11,4 +11,9 @@ import java.util.List;
 public interface WbAbTestRotationLogRepository extends JpaRepository<WbAbTestRotationLog, Long> {
 
     List<WbAbTestRotationLog> findByAbTestIdOrderBySwitchedAtDesc(Long abTestId);
+
+    /**
+     * Последняя запись ротации/завершения теста (для восстановления причины у старых DISABLED).
+     */
+    java.util.Optional<WbAbTestRotationLog> findFirstByAbTestIdOrderBySwitchedAtDesc(Long abTestId);
 }

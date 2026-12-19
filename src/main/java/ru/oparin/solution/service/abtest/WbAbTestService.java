@@ -515,10 +515,11 @@ public class WbAbTestService {
                 test.setStatus(WbAbTestStatus.DISABLED);
                 test.setFinishedAt(LocalDateTime.now());
                 test.setFailedAtStart(true);
+                recordStop(test, WbAbTestStopReason.MANUAL_CANCEL_START, actor);
                 abTestRepository.save(test);
                 refundQuotaIfNeeded(cabinetId);
             } else {
-                enqueueFinish(test, "MANUAL");
+                enqueueFinish(test, WbAbTestStopReason.MANUAL, actor);
             }
         } else if (status == WbAbTestStatus.ENABLED && test.getStatus() == WbAbTestStatus.DISABLED) {
             if (!Boolean.TRUE.equals(test.getFailedAtStart())) {
@@ -554,6 +555,7 @@ public class WbAbTestService {
         test.setFailedAtStart(false);
         test.setLastWbError(null);
         test.setFinishedAt(null);
+        clearStop(test);
         test.setStartedAt(now);
         test.setLastRotatedAt(now);
         test.setInsightCode(WbAbTestInsightCode.DATA_LOW);
@@ -571,9 +573,19 @@ public class WbAbTestService {
      */
     @Transactional
     public void enqueueFinish(WbAbTest test, String reason) {
+        enqueueFinish(test, parseStopReason(reason), null);
+    }
+
+    /**
+     * Поставить в очередь завершение теста с причиной и автором (если отключил пользователь).
+     */
+    @Transactional
+    public void enqueueFinish(WbAbTest test, WbAbTestStopReason stopReason, User actor) {
         if (test.getStatus() != WbAbTestStatus.ENABLED) {
             return;
         }
+        recordStop(test, stopReason, actor);
+        abTestRepository.save(test);
         List<WbAbTestVariant> variants = abTestVariantRepository.findByAbTestIdOrderBySortOrderAsc(test.getId());
         WbAbTestVariant target;
         if (test.getFinishAction() == WbAbTestFinishAction.KEEP_WINNER) {
@@ -592,7 +604,7 @@ public class WbAbTestService {
                 test.getCabinetId(),
                 test.getId(),
                 target.getId(),
-                "FINISH:" + reason,
+                "FINISH:" + stopReason.name(),
                 true,
                 "AB_TEST_FINISH"
         );
@@ -647,6 +659,15 @@ public class WbAbTestService {
      */
     @Transactional
     public WbAbTestDto applyVariantAsMain(Long cabinetId, Long testId, Long variantId) {
+        return applyVariantAsMain(cabinetId, testId, variantId, null);
+    }
+
+    /**
+     * Завершить включённый тест и поставить выбранный вариант главным фото на WB.
+     * После применения статус теста станет {@code DISABLED}, ротация остановится.
+     */
+    @Transactional
+    public WbAbTestDto applyVariantAsMain(Long cabinetId, Long testId, Long variantId, User actor) {
         WbAbTest test = requireTest(cabinetId, testId);
         if (test.getStatus() != WbAbTestStatus.ENABLED) {
             throw new IllegalArgumentException("Завершить тест и поставить фото можно только у включённого теста");
@@ -657,6 +678,8 @@ public class WbAbTestService {
             variant.setPaused(false);
             abTestVariantRepository.save(variant);
         }
+        recordStop(test, WbAbTestStopReason.MANUAL_SET_MAIN, actor);
+        abTestRepository.save(test);
         Long eventId = wbApiEventService.enqueueWbAbTestApplyPhoto(
                 test.getCabinetId(),
                 test.getId(),
@@ -892,6 +915,9 @@ public class WbAbTestService {
             List<WbAbTestVariant> variants = abTestVariantRepository.findByAbTestIdOrderBySortOrderAsc(test.getId());
             test.setStatus(WbAbTestStatus.DISABLED);
             test.setFinishedAt(LocalDateTime.now());
+            if (test.getStopReason() == null) {
+                recordStop(test, parseStopReason(reason), null);
+            }
             updateInsight(test, variants);
         }
         abTestRepository.save(test);
@@ -946,6 +972,7 @@ public class WbAbTestService {
                 test.setFinishedAt(LocalDateTime.now());
                 test.setFailedAtStart(true);
                 test.setLastWbError(error);
+                recordStop(test, WbAbTestStopReason.START_FAILED, null);
                 abTestRepository.save(test);
                 refundQuotaIfNeeded(test.getCabinetId());
             }
@@ -1674,6 +1701,8 @@ public class WbAbTestService {
             }
         }
 
+        WbAbTestStopReason resolvedStopReason = resolveStopReason(test);
+
         return WbAbTestDto.builder()
                 .id(test.getId())
                 .cabinetId(test.getCabinetId())
@@ -1693,10 +1722,97 @@ public class WbAbTestService {
                 .insightCode(test.getInsightCode())
                 .insightLabel(insightLabel(test.getInsightCode(), test.getStatus()))
                 .lastWbError(test.getLastWbError())
+                .stopReason(resolvedStopReason)
+                .stopReasonLabel(stopReasonLabel(resolvedStopReason))
+                .stoppedByDisplay(test.getStatus() == WbAbTestStatus.DISABLED ? test.getStoppedByDisplay() : null)
                 .canRestart(Boolean.TRUE.equals(test.getFailedAtStart()) && test.getStatus() == WbAbTestStatus.DISABLED)
                 .advertIds(advertIds)
                 .variants(variantDtos)
                 .build();
+    }
+
+    /**
+     * Записывает причину и автора отключения. Автостоп и ошибка старта — без автора.
+     */
+    private void recordStop(WbAbTest test, WbAbTestStopReason reason, User actor) {
+        if (test == null || reason == null) {
+            return;
+        }
+        test.setStopReason(reason);
+        if (actor != null) {
+            test.setStoppedByUserId(actor.getId());
+            test.setStoppedByDisplay(actorDisplay(actor));
+        } else {
+            test.setStoppedByUserId(null);
+            test.setStoppedByDisplay(null);
+        }
+    }
+
+    /**
+     * Сбрасывает сведения об отключении при перезапуске теста.
+     */
+    private void clearStop(WbAbTest test) {
+        test.setStopReason(null);
+        test.setStoppedByUserId(null);
+        test.setStoppedByDisplay(null);
+    }
+
+    private static String actorDisplay(User actor) {
+        if (actor.getName() != null && !actor.getName().isBlank()) {
+            return actor.getName().trim();
+        }
+        return actor.getEmail();
+    }
+
+    /**
+     * Разбирает код причины из очереди ({@code FINISH:MANUAL}) или старого имени stopMode.
+     */
+    static WbAbTestStopReason parseStopReason(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String code = raw.trim();
+        if (code.startsWith("FINISH:")) {
+            code = code.substring("FINISH:".length());
+        }
+        try {
+            return WbAbTestStopReason.valueOf(code);
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * Причина для UI: сохранённая, иначе эвристика по старым DISABLED без stop_reason.
+     */
+    private WbAbTestStopReason resolveStopReason(WbAbTest test) {
+        if (test.getStatus() != WbAbTestStatus.DISABLED) {
+            return null;
+        }
+        if (test.getStopReason() != null) {
+            return test.getStopReason();
+        }
+        if (Boolean.TRUE.equals(test.getFailedAtStart())) {
+            return WbAbTestStopReason.START_FAILED;
+        }
+        return rotationLogRepository.findFirstByAbTestIdOrderBySwitchedAtDesc(test.getId())
+                .map(WbAbTestRotationLog::getReason)
+                .map(WbAbTestService::parseStopReason)
+                .orElse(null);
+    }
+
+    private static String stopReasonLabel(WbAbTestStopReason reason) {
+        if (reason == null) {
+            return null;
+        }
+        return switch (reason) {
+            case MANUAL -> "Отключён вручную";
+            case MANUAL_CANCEL_START -> "Запуск отменён";
+            case MANUAL_SET_MAIN -> "Завершён с выбранным фото";
+            case BY_DURATION -> "Завершён по сроку";
+            case TRUST_US -> "Завершён автоматически";
+            case START_FAILED -> "Старт не удался";
+        };
     }
 
     private String insightLabel(WbAbTestInsightCode code, WbAbTestStatus status) {

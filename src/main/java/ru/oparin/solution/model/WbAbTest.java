@@ -164,6 +164,25 @@ public class WbAbTest {
     private Boolean failedAtStart = false;
 
     /**
+     * Причина отключения / завершения теста.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "stop_reason", length = 32)
+    private WbAbTestStopReason stopReason;
+
+    /**
+     * Идентификатор пользователя, отключившего тест; {@code null} для автостопа и ошибки старта.
+     */
+    @Column(name = "stopped_by_user_id")
+    private Long stoppedByUserId;
+
+    /**
+     * Снимок имени или email автора отключения.
+     */
+    @Column(name = "stopped_by_display", length = 255)
+    private String stoppedByDisplay;
+
+    /**
      * Дата создания записи.
      */
     @CreatedDate

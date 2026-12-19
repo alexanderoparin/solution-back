@@ -216,8 +216,9 @@ public class WbAbTestController {
         if (ctx.cabinet() == null) {
             return ResponseEntity.badRequest().build();
         }
+        var actor = userService.findByEmail(authentication.getName());
         return ResponseEntity.ok(
-                abTestService.applyVariantAsMain(ctx.cabinet().getId(), id, variantId)
+                abTestService.applyVariantAsMain(ctx.cabinet().getId(), id, variantId, actor)
         );
     }
 

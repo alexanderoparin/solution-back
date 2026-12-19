@@ -32,6 +32,12 @@ public class WbAbTestDto {
     private WbAbTestInsightCode insightCode;
     private String insightLabel;
     private String lastWbError;
+    /** Причина отключения / завершения; {@code null} у активного теста. */
+    private WbAbTestStopReason stopReason;
+    /** Человекочитаемая причина отключения. */
+    private String stopReasonLabel;
+    /** Кто отключил тест; {@code null} — автостоп, ошибка старта или неизвестный автор. */
+    private String stoppedByDisplay;
     /** Можно перезапустить (упал/отменён на старте, не дошёл до ENABLED). */
     private Boolean canRestart;
     private List<Long> advertIds;
