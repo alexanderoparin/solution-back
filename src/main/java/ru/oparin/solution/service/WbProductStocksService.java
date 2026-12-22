@@ -24,8 +24,7 @@ import ru.oparin.solution.service.wb.WbStocksApiClient;
 import java.net.UnknownHostException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
 
 /**
  * Сервис для работы с остатками товаров на складах WB.
@@ -114,6 +113,8 @@ public class WbProductStocksService {
     /**
      * Сохраняет остатки товаров по размерам на складах WB в БД.
      * Данные перезаписываются, время записи фиксируется в created_at и updated_at.
+     * Склады, которых нет в текущем ответе WB по обработанному баркоду, обнуляются:
+     * иначе после смены ID складов в API в сумме FBO остаются старые строки.
      *
      * @param nmId артикул товара
      * @param sizeItems список размеров с остатками
@@ -124,6 +125,8 @@ public class WbProductStocksService {
             return;
         }
         SaveStatistics statistics = new SaveStatistics();
+        Set<String> processedBarcodes = new HashSet<>();
+        Set<StockKey> warehousesFromResponse = new HashSet<>();
 
         for (WbStocksSizesResponse.SizeItem sizeItem : sizeItems) {
             if (!isValidSizeItem(sizeItem)) {
@@ -131,8 +134,16 @@ public class WbProductStocksService {
                 continue;
             }
 
-            processSizeItem(nmId, sizeItem, statistics, cabinet);
+            processSizeItem(nmId, sizeItem, statistics, cabinet, processedBarcodes, warehousesFromResponse);
         }
+
+        int zeroedCount = zeroStocksMissingFromResponse(
+                nmId,
+                cabinet.getId(),
+                processedBarcodes,
+                warehousesFromResponse
+        );
+        statistics.addZeroed(zeroedCount);
 
         logSaveStatistics(statistics);
     }
@@ -143,8 +154,15 @@ public class WbProductStocksService {
      * - Товар с размерами (chrtID != null) - ищем баркод по chrtID
      * - Товар без размеров (chrtID == null, techSize="0") - берем первый баркод товара
      */
-    private void processSizeItem(Long nmId, WbStocksSizesResponse.SizeItem sizeItem, SaveStatistics statistics, Cabinet cabinet) {
-        if (!hasOfficeDetails(sizeItem)) {
+    private void processSizeItem(
+            Long nmId,
+            WbStocksSizesResponse.SizeItem sizeItem,
+            SaveStatistics statistics,
+            Cabinet cabinet,
+            Set<String> processedBarcodes,
+            Set<StockKey> warehousesFromResponse
+    ) {
+        if (sizeItem.getOffices() == null) {
             statistics.incrementSkipped();
             return;
         }
@@ -156,11 +174,56 @@ public class WbProductStocksService {
             return;
         }
 
+        processedBarcodes.add(barcode);
         for (WbStocksSizesResponse.OfficeStock office : sizeItem.getOffices()) {
             if (isValidOffice(office)) {
+                warehousesFromResponse.add(new StockKey(office.getOfficeID(), barcode));
                 processOfficeStock(nmId, office, barcode, statistics, cabinet);
             }
         }
+    }
+
+    /**
+     * Обнуляет остатки артикула по складам, которых нет в текущем ответе WB.
+     * Затрагиваются только баркоды, успешно сопоставленные с ответом: если размер пропущен
+     * из‑за отсутствия баркода, его старые строки не трогаем.
+     *
+     * @return число обнулённых строк
+     */
+    private int zeroStocksMissingFromResponse(
+            Long nmId,
+            Long cabinetId,
+            Set<String> processedBarcodes,
+            Set<StockKey> warehousesFromResponse
+    ) {
+        if (processedBarcodes.isEmpty()) {
+            return 0;
+        }
+
+        List<WbProductStock> existingStocks = stockRepository.findByNmIdAndCabinet_Id(nmId, cabinetId);
+        List<WbProductStock> stocksToZero = new ArrayList<>();
+        LocalDateTime zeroedAt = LocalDateTime.now();
+
+        for (WbProductStock stock : existingStocks) {
+            if (!processedBarcodes.contains(stock.getBarcode())) {
+                continue;
+            }
+            StockKey stockKey = new StockKey(stock.getWarehouseId(), stock.getBarcode());
+            if (warehousesFromResponse.contains(stockKey)) {
+                continue;
+            }
+            if (stock.getAmount() == null || stock.getAmount() == 0) {
+                continue;
+            }
+            stock.setAmount(0);
+            stock.setUpdatedAt(zeroedAt);
+            stocksToZero.add(stock);
+        }
+
+        if (!stocksToZero.isEmpty()) {
+            stockRepository.saveAll(stocksToZero);
+        }
+        return stocksToZero.size();
     }
 
     /**
@@ -342,13 +405,6 @@ public class WbProductStocksService {
     }
 
     /**
-     * Проверяет наличие детализации по складам.
-     */
-    private boolean hasOfficeDetails(WbStocksSizesResponse.SizeItem sizeItem) {
-        return sizeItem.getOffices() != null && !sizeItem.getOffices().isEmpty();
-    }
-
-    /**
      * Проверяет валидность склада.
      * Учитывает, что склады продавца могут иметь regionName="Маркетплейс" и officeName="",
      * но officeID должен быть заполнен.
@@ -386,8 +442,14 @@ public class WbProductStocksService {
      * Логирует статистику сохранения.
      */
     private void logSaveStatistics(SaveStatistics statistics) {
-        log.info("Сохранено остатков по размерам на складах WB: создано {}, обновлено {}, пропущено {}",
-                statistics.getSaved(), statistics.getUpdated(), statistics.getSkipped());
+        log.info("Сохранено остатков по размерам на складах WB: создано {}, обновлено {}, обнулено {}, пропущено {}",
+                statistics.getSaved(), statistics.getUpdated(), statistics.getZeroed(), statistics.getSkipped());
+    }
+
+    /**
+     * Ключ строки остатка: склад + баркод размера.
+     */
+    private record StockKey(Long warehouseId, String barcode) {
     }
 
     /**
@@ -398,6 +460,7 @@ public class WbProductStocksService {
         private int saved = 0;
         private int updated = 0;
         private int skipped = 0;
+        private int zeroed = 0;
 
         void incrementSaved() {
             saved++;
@@ -409,6 +472,10 @@ public class WbProductStocksService {
 
         void incrementSkipped() {
             skipped++;
+        }
+
+        void addZeroed(int zeroedCount) {
+            zeroed += zeroedCount;
         }
     }
 }
