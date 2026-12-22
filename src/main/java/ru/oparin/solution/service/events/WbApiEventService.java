@@ -106,7 +106,7 @@ public class WbApiEventService {
     }
 
     /**
-     * Остатки FBS по всем складам продавца кабинета.
+     * Остатки FBS: ставит по событию на каждый склад продавца кабинета.
      */
     @Transactional
     public void enqueueFbsStocksCabinetEvent(Long cabinetId, String triggerSource) {

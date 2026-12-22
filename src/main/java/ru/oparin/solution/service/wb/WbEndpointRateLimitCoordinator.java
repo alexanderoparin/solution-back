@@ -48,7 +48,13 @@ public class WbEndpointRateLimitCoordinator {
     private final ConcurrentMap<String, RateSlot> slots = new ConcurrentHashMap<>();
 
     /**
+     * Префикс Marketplace API остатков FBS: в URL есть {@code warehouseId}, лимит WB общий на токен.
+     */
+    static final String FBS_STOCKS_PATH_PREFIX = "/api/v3/stocks";
+
+    /**
      * Ключ для лимита: host + path (без query), нижний регистр host — чтобы не смешивать разные домены WB с одинаковым path.
+     * Для {@code /api/v3/stocks/{warehouseId}} path нормализуется до {@code /api/v3/stocks}.
      */
     public static String endpointKeyFromUrl(String url) {
         if (url == null || url.isBlank()) {
@@ -61,10 +67,23 @@ public class WbEndpointRateLimitCoordinator {
             if (path == null || path.isBlank()) {
                 path = "/";
             }
-            return host + path;
+            return host + normalizeRateLimitPath(path);
         } catch (IllegalArgumentException e) {
             return url;
         }
+    }
+
+    /**
+     * Сводит path с id склада к префиксу метода WB, чтобы пауза 1 с действовала между складами.
+     *
+     * @param path path из URL запроса
+     * @return path для ключа слота лимита
+     */
+    static String normalizeRateLimitPath(String path) {
+        if (path != null && path.startsWith(FBS_STOCKS_PATH_PREFIX + "/")) {
+            return FBS_STOCKS_PATH_PREFIX;
+        }
+        return path;
     }
 
     public void beforeRequest(String apiKey, String endpointKey, WbApiCategory category) {

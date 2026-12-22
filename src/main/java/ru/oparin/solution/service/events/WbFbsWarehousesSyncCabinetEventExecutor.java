@@ -19,7 +19,7 @@ import ru.oparin.solution.service.wb.WbFbsApiClient;
 import java.util.List;
 
 /**
- * Синхронизация складов продавца кабинета и постановка события остатков FBS.
+ * Синхронизация складов продавца кабинета и постановка событий остатков FBS по складам.
  */
 @Component("fbsWbWarehousesSyncCabinetEventExecutor")
 @RequiredArgsConstructor

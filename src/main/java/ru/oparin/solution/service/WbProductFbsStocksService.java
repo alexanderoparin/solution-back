@@ -44,15 +44,26 @@ public class WbProductFbsStocksService {
     private WbProductFbsStocksService self;
 
     /**
-     * Запрашивает остатки FBS по всем складам продавца кабинета и сохраняет снимок.
+     * Запрашивает остатки FBS одного склада продавца и сохраняет снимок.
      *
-     * @param apiKey  токен с категорией «Маркетплейс»
-     * @param cabinet кабинет
+     * @param apiKey      токен с категорией «Маркетплейс»
+     * @param cabinet     кабинет
+     * @param warehouseId ID склада продавца в WB
      */
-    public void syncCabinet(String apiKey, Cabinet cabinet) {
-        List<WbSellerWarehouse> warehouses = sellerWarehouseService.findByCabinetId(cabinet.getId());
-        if (warehouses.isEmpty()) {
-            log.info("Нет складов продавца для синхронизации остатков FBS, cabinetId={}", cabinet.getId());
+    public void syncWarehouse(String apiKey, Cabinet cabinet, Long warehouseId) {
+        if (warehouseId == null) {
+            log.info("Пропуск синхронизации остатков FBS: warehouseId пустой, cabinetId={}", cabinet.getId());
+            return;
+        }
+        WbSellerWarehouse warehouse = sellerWarehouseService
+                .findByCabinetIdAndWarehouseId(cabinet.getId(), warehouseId)
+                .orElse(null);
+        if (warehouse == null) {
+            log.info("Склад продавца warehouseId={} не найден локально, cabinetId={}", warehouseId, cabinet.getId());
+            return;
+        }
+        if (Boolean.TRUE.equals(warehouse.getIsDeleting())) {
+            log.info("Пропуск склада продавца warehouseId={}: удаляется", warehouseId);
             return;
         }
 
@@ -64,22 +75,15 @@ public class WbProductFbsStocksService {
         }
 
         Map<Long, WbProductBarcode> barcodeByChrtId = firstBarcodeByChrtId(barcodes);
-        log.info("Синхронизация остатков FBS: cabinetId={}, складов={}, chrtId={}",
-                cabinet.getId(), warehouses.size(), chrtIds.size());
-
-        for (WbSellerWarehouse warehouse : warehouses) {
-            if (Boolean.TRUE.equals(warehouse.getIsDeleting())) {
-                log.info("Пропуск склада продавца warehouseId={}: удаляется", warehouse.getWarehouseId());
-                continue;
-            }
-            try {
-                List<WbFbsStocksResponse.Item> items = fetchAllStocks(apiKey, warehouse.getWarehouseId(), chrtIds);
-                items = withMissingChrtAsZero(items, chrtIds);
-                self.replaceWarehouseStocks(cabinet, warehouse.getWarehouseId(), items, barcodeByChrtId);
-            } catch (HttpClientErrorException.NotFound e) {
-                log.warn("Склад продавца warehouseId={} не найден в WB при запросе остатков FBS, cabinetId={}",
-                        warehouse.getWarehouseId(), cabinet.getId());
-            }
+        log.info("Синхронизация остатков FBS: cabinetId={}, warehouseId={}, chrtId={}",
+                cabinet.getId(), warehouseId, chrtIds.size());
+        try {
+            List<WbFbsStocksResponse.Item> items = fetchAllStocks(apiKey, warehouseId, chrtIds);
+            items = withMissingChrtAsZero(items, chrtIds);
+            self.replaceWarehouseStocks(cabinet, warehouseId, items, barcodeByChrtId);
+        } catch (HttpClientErrorException.NotFound e) {
+            log.warn("Склад продавца warehouseId={} не найден в WB при запросе остатков FBS, cabinetId={}",
+                    warehouseId, cabinet.getId());
         }
     }
 

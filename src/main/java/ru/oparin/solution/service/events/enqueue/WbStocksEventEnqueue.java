@@ -5,9 +5,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.oparin.solution.model.WbApiEventType;
 import ru.oparin.solution.model.WbProductCard;
+import ru.oparin.solution.model.WbSellerWarehouse;
 import ru.oparin.solution.service.WbProductCardService;
+import ru.oparin.solution.service.WbSellerWarehouseService;
 import ru.oparin.solution.service.events.WbApiEventExecutors;
 import ru.oparin.solution.service.events.WbApiEventWriter;
+import ru.oparin.solution.service.events.payload.WbFbsStocksCabinetPayload;
 import ru.oparin.solution.service.events.payload.WbMainStepPayload;
 import ru.oparin.solution.service.events.payload.WbStocksByNmIdPayload;
 
@@ -29,6 +32,7 @@ public class WbStocksEventEnqueue {
 
     private final WbApiEventWriter writer;
     private final WbProductCardService productCardService;
+    private final WbSellerWarehouseService sellerWarehouseService;
 
     /**
      * Остатки FBO одного артикула.
@@ -118,16 +122,34 @@ public class WbStocksEventEnqueue {
     }
 
     /**
-     * Остатки FBS по всем складам продавца кабинета.
+     * Остатки FBS: по событию на каждый склад продавца, чтобы уложиться в таймаут 60 с.
+     *
+     * @param cabinetId     кабинет
+     * @param triggerSource источник постановки
      */
     @Transactional
     public void enqueueFbsStocksCabinetEvent(Long cabinetId, String triggerSource) {
-        String dedupKey = "FBS_STOCKS_CABINET:" + cabinetId;
-        LocalDate d = LocalDate.now();
-        WbMainStepPayload payload = WbMainStepPayload.builder()
-                .dateFrom(d)
-                .dateTo(d)
-                .includeStocks(false)
+        List<WbSellerWarehouse> warehouses = sellerWarehouseService.findByCabinetId(cabinetId);
+        for (WbSellerWarehouse warehouse : warehouses) {
+            if (warehouse.getWarehouseId() == null || Boolean.TRUE.equals(warehouse.getIsDeleting())) {
+                continue;
+            }
+            enqueueFbsStocksWarehouseEvent(cabinetId, warehouse.getWarehouseId(), triggerSource);
+        }
+    }
+
+    /**
+     * Остатки FBS одного склада продавца.
+     *
+     * @param cabinetId     кабинет
+     * @param warehouseId   ID склада продавца в WB
+     * @param triggerSource источник постановки
+     */
+    @Transactional
+    public void enqueueFbsStocksWarehouseEvent(Long cabinetId, Long warehouseId, String triggerSource) {
+        String dedupKey = "FBS_STOCKS_CABINET:" + cabinetId + ":" + warehouseId;
+        WbFbsStocksCabinetPayload payload = WbFbsStocksCabinetPayload.builder()
+                .warehouseId(warehouseId)
                 .build();
         writer.insertIfAbsent(
                 cabinetId,

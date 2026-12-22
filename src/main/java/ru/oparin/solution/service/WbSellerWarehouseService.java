@@ -11,6 +11,7 @@ import ru.oparin.solution.repository.WbSellerWarehouseRepository;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -71,6 +72,17 @@ public class WbSellerWarehouseService {
      */
     public List<WbSellerWarehouse> findByCabinetId(Long cabinetId) {
         return sellerWarehouseRepository.findByCabinet_Id(cabinetId);
+    }
+
+    /**
+     * Склад продавца кабинета по WB {@code warehouseId}.
+     *
+     * @param cabinetId   кабинет
+     * @param warehouseId ID склада продавца в WB
+     * @return склад или empty
+     */
+    public Optional<WbSellerWarehouse> findByCabinetIdAndWarehouseId(Long cabinetId, Long warehouseId) {
+        return sellerWarehouseRepository.findByCabinet_IdAndWarehouseId(cabinetId, warehouseId);
     }
 
     private int deleteMissingWarehouses(Long cabinetId, Set<Long> incomingIds) {
