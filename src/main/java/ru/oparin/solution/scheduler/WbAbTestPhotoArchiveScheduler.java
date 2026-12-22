@@ -8,6 +8,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import ru.oparin.solution.service.abtest.WbAbTestPhotoArchiveResult;
 import ru.oparin.solution.service.abtest.WbAbTestPhotoArchiveService;
+import ru.oparin.solution.util.ByteSizeFormat;
 
 /**
  * Догоняет архивацию фото уже завершённых А/Б-тестов.
@@ -17,8 +18,6 @@ import ru.oparin.solution.service.abtest.WbAbTestPhotoArchiveService;
 @RequiredArgsConstructor
 @Slf4j
 public class WbAbTestPhotoArchiveScheduler {
-
-    private static final long BYTES_IN_MIB = 1024L * 1024L;
 
     private final WbAbTestPhotoArchiveService photoArchiveService;
 
@@ -37,16 +36,12 @@ public class WbAbTestPhotoArchiveScheduler {
         WbAbTestPhotoArchiveResult result = photoArchiveService.compactExistingFinishedTests();
         if (result.originalsDeleted() > 0 || result.skipped() > 0) {
             log.info(
-                    "Архивация фото завершённых А/Б: тестов={}, удалено оригиналов={}, пропущено={}, освобождено={} МБ",
+                    "Архивация фото завершённых А/Б: тестов={}, удалено оригиналов={}, пропущено={}, освобождено={}",
                     result.testsProcessed(),
                     result.originalsDeleted(),
                     result.skipped(),
-                    formatMb(result.freedBytes())
+                    ByteSizeFormat.format(result.freedBytes())
             );
         }
-    }
-
-    private static String formatMb(long bytes) {
-        return String.format(java.util.Locale.ROOT, "%.2f", bytes / (double) BYTES_IN_MIB);
     }
 }

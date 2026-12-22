@@ -9,6 +9,7 @@ import ru.oparin.solution.model.WbAbTestStatus;
 import ru.oparin.solution.model.WbAbTestVariant;
 import ru.oparin.solution.repository.WbAbTestRepository;
 import ru.oparin.solution.repository.WbAbTestVariantRepository;
+import ru.oparin.solution.util.ByteSizeFormat;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -105,10 +106,10 @@ public class WbAbTestPhotoArchiveService {
         }
         if (deleted > 0) {
             log.info(
-                    "Архивация фото А/Б: testId={}, удалено оригиналов={}, освобождено={} байт, пропущено={}",
+                    "Архивация фото А/Б: testId={}, удалено оригиналов={}, освобождено={}, пропущено={}",
                     fresh.getId(),
                     deleted,
-                    freedBytes,
+                    ByteSizeFormat.format(freedBytes),
                     skipped
             );
         }

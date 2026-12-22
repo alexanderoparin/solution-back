@@ -3,6 +3,7 @@ package ru.oparin.solution.service.retention;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import ru.oparin.solution.util.ByteSizeFormat;
 
 import javax.sql.DataSource;
 import java.nio.file.FileStore;
@@ -88,8 +89,8 @@ public class RetentionVacuumService {
         log.info(
                 "Retention vacuum: начало table={}, sizeBefore={}, usableApprox={}",
                 tableName,
-                formatBytes(sizeBeforeBytes),
-                usable >= 0 ? formatBytes(usable) : "n/a"
+                ByteSizeFormat.format(sizeBeforeBytes),
+                usable >= 0 ? ByteSizeFormat.format(usable) : "n/a"
         );
         long startedAtMs = System.currentTimeMillis();
         try (Connection connection = dataSource.getConnection()) {
@@ -115,9 +116,9 @@ public class RetentionVacuumService {
         log.info(
                 "Retention vacuum: готово table={}, sizeBefore={}, sizeAfter={}, freedApprox={}, durationMs={}",
                 tableName,
-                formatBytes(sizeBeforeBytes),
-                formatBytes(sizeAfterBytes),
-                formatBytes(Math.max(0L, sizeBeforeBytes - sizeAfterBytes)),
+                ByteSizeFormat.format(sizeBeforeBytes),
+                ByteSizeFormat.format(sizeAfterBytes),
+                ByteSizeFormat.format(Math.max(0L, sizeBeforeBytes - sizeAfterBytes)),
                 durationMs
         );
         return new RetentionVacuumResult(tableName, sizeBeforeBytes, sizeAfterBytes, durationMs, false, null);
@@ -182,20 +183,6 @@ public class RetentionVacuumService {
             log.warn("Retention vacuum: не удалось оценить свободное место: {}", e.getMessage());
             return -1L;
         }
-    }
-
-    private static String formatBytes(long bytes) {
-        if (bytes < 1024) {
-            return bytes + "B";
-        }
-        double value = bytes;
-        String[] units = {"B", "KB", "MB", "GB", "TB"};
-        int idx = 0;
-        while (value >= 1024 && idx < units.length - 1) {
-            value /= 1024;
-            idx++;
-        }
-        return String.format(Locale.ROOT, "%.1f%s", value, units[idx]);
     }
 
     private record TableSize(String tableName, long sizeBytes) {
