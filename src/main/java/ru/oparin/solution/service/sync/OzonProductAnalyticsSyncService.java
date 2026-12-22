@@ -37,51 +37,81 @@ public class OzonProductAnalyticsSyncService {
     private final OzonSellerSubscriptionService ozonSellerSubscriptionService;
 
     /**
-     * Загружает все страницы аналитики за период и сохраняет в БД.
+     * Загружает одну страницу аналитики за период и сохраняет в БД.
+     *
+     * @param cabinet кабинет
+     * @param clientId Client-Id Ozon
+     * @param apiKey ключ Seller API
+     * @param dateFrom начало периода
+     * @param dateTo конец периода
+     * @param offset смещение страницы
+     * @return признак следующей страницы и её offset
      */
-    public void syncAnalytics(Cabinet cabinet, String clientId, String apiKey, LocalDate dateFrom, LocalDate dateTo) {
+    public AnalyticsPageResult syncAnalyticsPage(
+            Cabinet cabinet,
+            String clientId,
+            String apiKey,
+            LocalDate dateFrom,
+            LocalDate dateTo,
+            int offset
+    ) {
         Map<Long, Long> productIdBySku = buildSkuToProductIdMap(cabinet.getId());
         if (productIdBySku.isEmpty()) {
             log.info("Ozon analytics: нет карточек со SKU для cabinetId={}, пропуск", cabinet.getId());
-            return;
+            ozonSellerSubscriptionService.updateFunnelAvailability(cabinet.getId(), false);
+            return AnalyticsPageResult.completed();
         }
 
         MetricsLayout layout = MetricsLayout.basic();
-        String dateFromStr = dateFrom.format(DATE_FORMATTER);
-        String dateToStr = dateTo.format(DATE_FORMATTER);
-        int offset = 0;
-        int pages = 0;
-        int rowsTotal = 0;
-        int saved = 0;
-        int skippedUnknownSku = 0;
-        Set<Long> unknownSkus = new HashSet<>();
-
-        while (true) {
-            OzonAnalyticsDataResponse response = productsApiClient.getAnalyticsData(
-                    clientId, apiKey, dateFromStr, dateToStr, PAGE_LIMIT, offset, layout.metricNames()
-            );
-            pages++;
-            List<OzonAnalyticsDataResponse.Row> rows = response != null && response.getResult() != null
-                    ? response.getResult().getData()
-                    : null;
-            if (rows == null || rows.isEmpty()) {
-                break;
-            }
-            rowsTotal += rows.size();
-            SaveResult pageResult = saveRows(cabinet, rows, productIdBySku, dateFrom, dateTo, unknownSkus, layout);
-            saved += pageResult.saved();
-            skippedUnknownSku += pageResult.skippedUnknownSku();
-            if (rows.size() < PAGE_LIMIT) {
-                break;
-            }
-            offset += PAGE_LIMIT;
+        int safeOffset = Math.max(offset, 0);
+        OzonAnalyticsDataResponse response = productsApiClient.getAnalyticsData(
+                clientId,
+                apiKey,
+                dateFrom.format(DATE_FORMATTER),
+                dateTo.format(DATE_FORMATTER),
+                PAGE_LIMIT,
+                safeOffset,
+                layout.metricNames()
+        );
+        List<OzonAnalyticsDataResponse.Row> rows = response != null && response.getResult() != null
+                ? response.getResult().getData()
+                : null;
+        if (rows == null || rows.isEmpty()) {
+            log.info("Ozon analytics cabinetId={}: пустая страница offset={}, период={}..{}",
+                    cabinet.getId(), safeOffset, dateFrom, dateTo);
+            ozonSellerSubscriptionService.updateFunnelAvailability(cabinet.getId(), false);
+            return AnalyticsPageResult.completed();
         }
 
-        log.info("Ozon analytics cabinetId={}: метрики={}, страниц={}, строк={}, сохранено/обновлено={}, "
-                        + "пропущено без карточки={} (уник. SKU={}), период={}..{}",
-                cabinet.getId(), layout.metricNames(), pages, rowsTotal, saved, skippedUnknownSku,
-                unknownSkus.size(), dateFrom, dateTo);
-        ozonSellerSubscriptionService.updateFunnelAvailability(cabinet.getId(), false);
+        Set<Long> unknownSkus = new HashSet<>();
+        SaveResult pageResult = saveRows(cabinet, rows, productIdBySku, dateFrom, dateTo, unknownSkus, layout);
+        boolean hasMore = rows.size() >= PAGE_LIMIT;
+        log.info("Ozon analytics cabinetId={}: offset={}, строк={}, сохранено/обновлено={}, "
+                        + "пропущено без карточки={} (уник. SKU={}), hasMore={}, период={}..{}",
+                cabinet.getId(), safeOffset, rows.size(), pageResult.saved(), pageResult.skippedUnknownSku(),
+                unknownSkus.size(), hasMore, dateFrom, dateTo);
+        if (!hasMore) {
+            ozonSellerSubscriptionService.updateFunnelAvailability(cabinet.getId(), false);
+            return AnalyticsPageResult.completed();
+        }
+        return new AnalyticsPageResult(true, safeOffset + PAGE_LIMIT);
+    }
+
+    /**
+     * Результат одной страницы analytics/data.
+     *
+     * @param hasMore есть ли следующая страница
+     * @param nextOffset offset следующей страницы
+     */
+    public record AnalyticsPageResult(boolean hasMore, int nextOffset) {
+        /**
+         * Последняя страница или пропуск без запроса следующих страниц.
+         *
+         * @return результат без продолжения
+         */
+        public static AnalyticsPageResult completed() {
+            return new AnalyticsPageResult(false, 0);
+        }
     }
 
     private Map<Long, Long> buildSkuToProductIdMap(Long cabinetId) {

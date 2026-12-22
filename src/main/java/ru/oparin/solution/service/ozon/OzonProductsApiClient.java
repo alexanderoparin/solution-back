@@ -217,6 +217,8 @@ public class OzonProductsApiClient {
             throw e;
         } catch (Exception e) {
             throw new RestClientException("Ошибка Ozon API " + operation + ": " + e.getMessage(), e);
+        } finally {
+            rateLimitCoordinator.releaseRequest(endpointKey);
         }
     }
 

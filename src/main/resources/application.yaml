@@ -118,6 +118,8 @@ app:
     event-await-timeout-seconds: 60
     poll-batch-size: 50
     success-spacing-ms: ${ozon_events_success_spacing_ms:250}
+    analytics-spacing-ms: ${ozon_events_analytics_spacing_ms:60000}
+    analytics-global-spacing-ms: ${ozon_events_analytics_global_spacing_ms:1000}
   uploads:
     directory: /app/uploads
     max-file-size: 31457280  # 30 MB по умолчанию

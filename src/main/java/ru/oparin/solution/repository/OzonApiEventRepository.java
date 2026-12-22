@@ -133,6 +133,15 @@ public interface OzonApiEventRepository extends JpaRepository<OzonApiEvent, Long
 
     boolean existsByDedupKeyAndStatusIn(String dedupKey, Collection<OzonApiEventStatus> statuses);
 
+    /**
+     * Есть ли активное событие указанного типа у кабинета.
+     */
+    boolean existsByCabinet_IdAndEventTypeAndStatusIn(
+            Long cabinetId,
+            OzonApiEventType eventType,
+            Collection<OzonApiEventStatus> statuses
+    );
+
     List<OzonApiEvent> findByStatusAndStartedAtBefore(OzonApiEventStatus status, LocalDateTime startedAt);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)

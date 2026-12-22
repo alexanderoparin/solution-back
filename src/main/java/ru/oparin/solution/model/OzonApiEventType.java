@@ -29,7 +29,7 @@ public enum OzonApiEventType {
     STOCKS_CABINET(
             OzonApiBaseUrl.SELLER,
             "/v4/product/info/stocks"),
-    /** Ежедневная аналитика продаж (базовые метрики). */
+    /** Ежедневная аналитика продаж: одна страница {@code /v1/analytics/data} на событие. */
     ANALYTICS_DATA_CABINET(
             OzonApiBaseUrl.SELLER,
             "/v1/analytics/data"),

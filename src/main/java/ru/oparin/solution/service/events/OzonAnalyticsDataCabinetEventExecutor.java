@@ -14,13 +14,16 @@ import ru.oparin.solution.service.CabinetUpdateErrorService;
 import ru.oparin.solution.service.OzonSellerSubscriptionService;
 import ru.oparin.solution.service.events.payload.OzonAnalyticsDataCabinetPayload;
 import ru.oparin.solution.service.ozon.OzonApiCategory;
+import ru.oparin.solution.service.ozon.OzonEndpointRateLimitCoordinator;
 import ru.oparin.solution.service.sync.OzonProductAnalyticsSyncService;
+import ru.oparin.solution.service.sync.OzonProductAnalyticsSyncService.AnalyticsPageResult;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
- * Загрузка аналитики продаж Ozon после каталога/цен/остатков.
+ * Одна страница аналитики продаж Ozon. Следующая страница ставится отдельным событием
+ * с паузой лимита {@code /v1/analytics/data}.
  */
 @Component("ozonAnalyticsDataCabinetEventExecutor")
 @RequiredArgsConstructor
@@ -33,6 +36,7 @@ public class OzonAnalyticsDataCabinetEventExecutor implements OzonApiEventExecut
     private final CabinetUpdateErrorService cabinetUpdateErrorService;
     private final CabinetScopeStatusService cabinetScopeStatusService;
     private final OzonSellerSubscriptionService ozonSellerSubscriptionService;
+    private final OzonEndpointRateLimitCoordinator rateLimitCoordinator;
 
     @Override
     public OzonApiEventExecutionResult execute(OzonApiEvent event) {
@@ -50,48 +54,65 @@ public class OzonAnalyticsDataCabinetEventExecutor implements OzonApiEventExecut
         LocalDate dateFrom = payload != null && payload.dateFrom() != null
                 ? payload.dateFrom()
                 : dateTo.minusDays(13);
+        int offset = payload != null ? payload.resolvedOffset() : 0;
 
         try {
-            try {
-                ozonSellerSubscriptionService.refreshSellerInfoFromApi(cabinet);
-            } catch (Exception e) {
-                log.warn("Ozon subscription refresh failed for cabinetId={}: {}", cabinet.getId(), e.getMessage());
+            if (offset == 0) {
+                try {
+                    ozonSellerSubscriptionService.refreshSellerInfoFromApi(cabinet);
+                } catch (Exception e) {
+                    log.warn("Ozon subscription refresh failed for cabinetId={}: {}", cabinet.getId(), e.getMessage());
+                }
             }
-            analyticsSyncService.syncAnalytics(cabinet, clientId, apiKey, dateFrom, dateTo);
+            AnalyticsPageResult pageResult = analyticsSyncService.syncAnalyticsPage(
+                    cabinet, clientId, apiKey, dateFrom, dateTo, offset);
+            if (pageResult.hasMore()) {
+                long delaySeconds = Math.max(1L, rateLimitCoordinator.getAnalyticsSpacingMs() / 1_000L);
+                eventService.enqueueAnalyticsDataPageEvent(
+                        cabinet.getId(),
+                        dateFrom,
+                        dateTo,
+                        pageResult.nextOffset(),
+                        event.getTriggerSource(),
+                        LocalDateTime.now().plusSeconds(delaySeconds)
+                );
+                log.info("Ozon analytics страница загружена, следующая offset={} cabinetId={}",
+                        pageResult.nextOffset(), cabinet.getId());
+                return OzonApiEventExecutionResult.completedSuccessfully();
+            }
             cabinetScopeStatusService.recordSuccess(cabinet.getId(), OzonApiCategory.ANALYTICS);
             eventService.markMainCompleted(cabinet.getId());
             log.info("Ozon analytics загружена, main завершён для cabinetId={}, период={}..{}",
                     cabinet.getId(), dateFrom, dateTo);
             return OzonApiEventExecutionResult.completedSuccessfully();
         } catch (OzonRateLimitDeferException e) {
-            return OzonApiEventExecutionResult.deferredRetry(
-                    e.getMessage(),
-                    e.getDeferUntil() != null ? e.getDeferUntil() : LocalDateTime.now().plusSeconds(60)
-            );
+            return deferredWithoutAttempt(e.getMessage(), e.getDeferUntil());
         } catch (HttpClientErrorException e) {
             if (e.getStatusCode().value() == 429) {
-                return OzonApiEventExecutionResult.deferredRetry(
+                return OzonApiEventExecutionResult.deferredPoll(
                         "Rate limit Ozon API (analytics)",
-                        LocalDateTime.now().plusSeconds(60)
+                        rateLimitCoordinator.deferUntilAfter429(e.getResponseHeaders())
                 );
             }
             if (e.getStatusCode().value() == 401 || e.getStatusCode().value() == 403) {
                 cabinetScopeStatusService.recordFailure(cabinet.getId(), OzonApiCategory.ANALYTICS, e.getMessage());
             }
-            // Без Premium часть метрик недоступна — для базовых revenue/ordered_units обычно ок;
-            // 403/400 логируем как retryable, чтобы не ронять весь sync молча.
             cabinetUpdateErrorService.recordError(cabinet.getId(), CabinetUpdateErrorScope.MAIN, e.getMessage());
             return OzonApiEventExecutionResult.retryableError("Ozon API analytics: " + e.getStatusCode());
         } catch (Exception e) {
             OzonRateLimitDeferException defer = OzonRateLimitDeferException.findInChain(e);
             if (defer != null) {
-                return OzonApiEventExecutionResult.deferredRetry(
-                        defer.getMessage(),
-                        defer.getDeferUntil() != null ? defer.getDeferUntil() : LocalDateTime.now().plusSeconds(60)
-                );
+                return deferredWithoutAttempt(defer.getMessage(), defer.getDeferUntil());
             }
             cabinetUpdateErrorService.recordError(cabinet.getId(), CabinetUpdateErrorScope.MAIN, e.getMessage());
             return OzonApiEventExecutionResult.retryableError(e.getMessage());
         }
+    }
+
+    private static OzonApiEventExecutionResult deferredWithoutAttempt(String message, LocalDateTime deferUntil) {
+        return OzonApiEventExecutionResult.deferredPoll(
+                message,
+                deferUntil != null ? deferUntil : LocalDateTime.now().plusSeconds(60)
+        );
     }
 }

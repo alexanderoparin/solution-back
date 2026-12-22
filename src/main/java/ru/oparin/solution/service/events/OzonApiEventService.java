@@ -186,22 +186,53 @@ public class OzonApiEventService {
 
     /**
      * Загрузка аналитики продаж после цен/остатков (последний шаг main-цепочки).
+     * Ставит первую страницу; следующие страницы создаёт исполнитель.
      */
     @Transactional
     public void enqueueAnalyticsDataCabinetEvent(Long cabinetId, String triggerSource) {
-        String dedupKey = "ANALYTICS_DATA_CABINET:" + cabinetId;
+        if (eventRepository.existsByCabinet_IdAndEventTypeAndStatusIn(
+                cabinetId, OzonApiEventType.ANALYTICS_DATA_CABINET, ACTIVE_STATUSES)) {
+            log.debug("Ozon ANALYTICS event уже существует для cabinetId={}, создание пропущено", cabinetId);
+            return;
+        }
+        LocalDate dateTo = LocalDate.now().minusDays(1);
+        LocalDate dateFrom = dateTo.minusDays(ANALYTICS_PERIOD_DAYS - 1L);
+        enqueueAnalyticsDataPageEvent(cabinetId, dateFrom, dateTo, 0, triggerSource, LocalDateTime.now());
+    }
+
+    /**
+     * Ставит в очередь одну страницу analytics/data.
+     *
+     * @param cabinetId идентификатор кабинета
+     * @param dateFrom начало периода
+     * @param dateTo конец периода
+     * @param offset смещение страницы
+     * @param triggerSource источник постановки
+     * @param nextAttemptAt не раньше какого момента выполнять
+     */
+    @Transactional
+    public void enqueueAnalyticsDataPageEvent(
+            Long cabinetId,
+            LocalDate dateFrom,
+            LocalDate dateTo,
+            int offset,
+            String triggerSource,
+            LocalDateTime nextAttemptAt
+    ) {
+        int safeOffset = Math.max(offset, 0);
+        String dedupKey = analyticsDedupKey(cabinetId, safeOffset);
         if (eventRepository.existsByDedupKeyAndStatusIn(dedupKey, ACTIVE_STATUSES)) {
             log.debug("Ozon ANALYTICS event уже существует (dedupKey={}), создание пропущено", dedupKey);
             return;
         }
         Cabinet cabinet = cabinetRepository.findById(cabinetId)
                 .orElseThrow(() -> new IllegalArgumentException("Кабинет не найден: " + cabinetId));
-        LocalDate dateTo = LocalDate.now().minusDays(1);
-        LocalDate dateFrom = dateTo.minusDays(ANALYTICS_PERIOD_DAYS - 1L);
         OzonAnalyticsDataCabinetPayload payload = OzonAnalyticsDataCabinetPayload.builder()
                 .dateFrom(dateFrom)
                 .dateTo(dateTo)
+                .offset(safeOffset)
                 .build();
+        LocalDateTime dueAt = nextAttemptAt != null ? nextAttemptAt : LocalDateTime.now();
         OzonApiEvent event = OzonApiEvent.builder()
                 .eventType(OzonApiEventType.ANALYTICS_DATA_CABINET)
                 .status(OzonApiEventStatus.CREATED)
@@ -211,13 +242,20 @@ public class OzonApiEventService {
                 .dedupKey(dedupKey)
                 .attemptCount(0)
                 .maxAttempts(ANALYTICS_MAX_ATTEMPTS)
-                .nextAttemptAt(LocalDateTime.now())
+                .nextAttemptAt(dueAt)
                 .priority(ANALYTICS_PRIORITY)
                 .triggerSource(triggerSource)
                 .createdAt(LocalDateTime.now())
                 .updatedAt(LocalDateTime.now())
                 .build();
         eventRepository.save(event);
+    }
+
+    private static String analyticsDedupKey(Long cabinetId, int offset) {
+        if (offset <= 0) {
+            return "ANALYTICS_DATA_CABINET:" + cabinetId;
+        }
+        return "ANALYTICS_DATA_CABINET:" + cabinetId + ":" + offset;
     }
 
     /**
