@@ -6,7 +6,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import ru.oparin.solution.dto.wb.*;
 import ru.oparin.solution.exception.WbApiUnauthorizedScopeException;
-import ru.oparin.solution.exception.WbRateLimitDeferException;
 import ru.oparin.solution.model.*;
 import ru.oparin.solution.repository.WbCampaignArticleRepository;
 import ru.oparin.solution.repository.WbPromotionCampaignRepository;
@@ -15,7 +14,6 @@ import ru.oparin.solution.service.WbPromotionCampaignService;
 import ru.oparin.solution.service.WbPromotionCampaignStatisticsService;
 import ru.oparin.solution.service.WbPromotionNormQueryStatisticsService;
 import ru.oparin.solution.service.wb.AbstractWbApiClient;
-import ru.oparin.solution.service.wb.WbApiTokenTypeResolver;
 import ru.oparin.solution.service.wb.WbPromotionApiClient;
 
 import java.time.LocalDate;
@@ -54,7 +52,6 @@ public class WbPromotionCampaignSyncService {
     private final WbPromotionCampaignRepository campaignRepository;
     private final WbCampaignArticleRepository campaignArticleRepository;
     private final WbPromotionCampaignStatisticsRepository campaignStatisticsRepository;
-    private final WbApiTokenTypeResolver tokenTypeResolver;
 
     public WbPromotionCountResponse fetchPromotionCount(String apiKey) {
         return promotionApiClient.getPromotionCount(apiKey);
@@ -82,7 +79,13 @@ public class WbPromotionCampaignSyncService {
     }
 
     /**
-     * Один запрос fullstats и сохранение по advertId батча.
+     * Один запрос fullstats за указанное окно дат и сохранение по advertId батча.
+     *
+     * @param seller продавец — владелец кампаний
+     * @param apiKey API ключ кабинета
+     * @param batchIds advertId кампаний запроса
+     * @param dateFrom начало окна запроса
+     * @param dateTo конец окна запроса
      */
     public void loadAndSaveStatisticsBatch(
             User seller,
@@ -207,69 +210,87 @@ public class WbPromotionCampaignSyncService {
     }
 
     /**
-     * Загрузка и сохранение статистики поисковых кластеров для батча кампаний.
+     * Максимум пар advertId/nmId в одном запросе normquery stats.
+     *
+     * @return размер чанка items
      */
-    public void loadAndSaveNormQueryStatsBatch(
-            String apiKey,
-            List<Long> campaignIds,
-            LocalDate dateFrom,
-            LocalDate dateTo
-    ) {
+    public int getNormqueryItemsBatchSize() {
+        return normqueryItemsBatchSize;
+    }
+
+    /**
+     * Пары advertId/nmId батча кампаний, нарезанные по лимиту одного запроса WB.
+     *
+     * @param campaignIds advertId кампаний
+     * @return чанки пар; пустой список, если пар нет
+     */
+    public List<List<NormQueryPair>> listNormQueryPairChunks(List<Long> campaignIds) {
         if (campaignIds == null || campaignIds.isEmpty()) {
-            return;
+            return List.of();
         }
         List<WbNormQueryStatsRequest.Item> items = buildNormQueryItems(campaignIds);
         if (items.isEmpty()) {
-            log.info("Нет пар advertId/nmId для normquery stats, кампании: {}", campaignIds);
+            return List.of();
+        }
+        int size = Math.max(normqueryItemsBatchSize, 1);
+        List<List<NormQueryPair>> chunks = new ArrayList<>();
+        for (int i = 0; i < items.size(); i += size) {
+            int end = Math.min(i + size, items.size());
+            List<NormQueryPair> chunk = new ArrayList<>();
+            for (WbNormQueryStatsRequest.Item item : items.subList(i, end)) {
+                chunk.add(new NormQueryPair(item.getAdvertId(), item.getNmId()));
+            }
+            chunks.add(List.copyOf(chunk));
+        }
+        return chunks;
+    }
+
+    /**
+     * Один запрос normquery stats и замена сохранённых строк только по парам этого запроса.
+     *
+     * @param apiKey API ключ кабинета
+     * @param pairs пары advertId/nmId одного HTTP-запроса
+     * @param dateFrom начало периода
+     * @param dateTo конец периода
+     */
+    public void loadAndSaveNormQueryStatsChunk(
+            String apiKey,
+            List<NormQueryPair> pairs,
+            LocalDate dateFrom,
+            LocalDate dateTo
+    ) {
+        if (pairs == null || pairs.isEmpty()) {
             return;
         }
-        String from = dateFrom.format(DATE_FORMATTER);
-        String to = dateTo.format(DATE_FORMATTER);
-        CabinetTokenType tokenType = tokenTypeResolver.resolveByApiKey(apiKey);
-        boolean singleRequestPerRun = tokenType != CabinetTokenType.PERSONAL;
-        WbNormQueryStatsResponse merged = WbNormQueryStatsResponse.builder().items(new ArrayList<>()).build();
-        for (int i = 0; i < items.size(); i += normqueryItemsBatchSize) {
-            int end = Math.min(i + normqueryItemsBatchSize, items.size());
-            List<WbNormQueryStatsRequest.Item> chunk = items.subList(i, end);
-            WbNormQueryStatsRequest request = WbNormQueryStatsRequest.builder()
-                    .from(from)
-                    .to(to)
-                    .items(chunk)
-                    .build();
-            try {
-                WbNormQueryStatsResponse batchResponse = promotionApiClient.postNormQueryStats(apiKey, request);
-                if (batchResponse != null && batchResponse.getItems() != null) {
-                    merged.getItems().addAll(batchResponse.getItems());
-                }
-            } catch (Exception e) {
-                WbRateLimitDeferException defer = WbRateLimitDeferException.findInChain(e);
-                if (defer != null) {
-                    log.warn(
-                            "Ошибка при загрузке normquery stats: {} (отложено до {})",
-                            defer.getMessage(),
-                            defer.getDeferUntil()
-                    );
-                    throw defer;
-                }
-                if (AbstractWbApiClient.isSoftLoggedWbError(e)) {
-                    log.warn("Ошибка при загрузке normquery stats: {}", e.getMessage());
-                } else {
-                    log.error("Ошибка при загрузке normquery stats: {}", e.getMessage(), e);
-                }
+        List<WbNormQueryStatsRequest.Item> items = new ArrayList<>();
+        for (NormQueryPair pair : pairs) {
+            if (pair == null || pair.advertId() == null || pair.nmId() == null) {
+                continue;
             }
-            if (singleRequestPerRun) {
-                if (items.size() > normqueryItemsBatchSize) {
-                    log.info(
-                            "Базовый токен WB: за один запуск загружен первый чанк normquery ({} из {} пар), "
-                                    + "остальные — при следующих событиях очереди (пауза 30 мин)",
-                            normqueryItemsBatchSize,
-                            items.size()
-                    );
-                }
-                break;
-            }
+            items.add(WbNormQueryStatsRequest.Item.builder()
+                    .advertId(pair.advertId())
+                    .nmId(pair.nmId())
+                    .build());
         }
-        normQueryStatisticsService.replaceStatisticsForCampaigns(merged, campaignIds, dateFrom, dateTo);
+        if (items.isEmpty()) {
+            return;
+        }
+        WbNormQueryStatsRequest request = WbNormQueryStatsRequest.builder()
+                .from(dateFrom.format(DATE_FORMATTER))
+                .to(dateTo.format(DATE_FORMATTER))
+                .items(items)
+                .build();
+        WbNormQueryStatsResponse response = promotionApiClient.postNormQueryStats(apiKey, request);
+        normQueryStatisticsService.replaceStatisticsForItems(response, pairs, dateFrom, dateTo);
+    }
+
+    /**
+     * Пара «кампания + артикул» для запроса normquery stats.
+     *
+     * @param advertId идентификатор рекламной кампании
+     * @param nmId артикул WB
+     */
+    public record NormQueryPair(Long advertId, Long nmId) {
     }
 
     private List<WbNormQueryStatsRequest.Item> buildNormQueryItems(List<Long> campaignIds) {

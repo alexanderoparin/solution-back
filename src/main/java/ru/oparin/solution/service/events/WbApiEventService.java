@@ -9,10 +9,7 @@ import ru.oparin.solution.model.WbApiEvent;
 import ru.oparin.solution.model.WbApiEventStatus;
 import ru.oparin.solution.model.WbApiEventType;
 import ru.oparin.solution.service.events.enqueue.*;
-import ru.oparin.solution.service.events.payload.WbAbTestStartPayload;
-import ru.oparin.solution.service.events.payload.WbContentCardsListPagePayload;
-import ru.oparin.solution.service.events.payload.WbItemRatingSyncStepPayload;
-import ru.oparin.solution.service.events.payload.WbMainStepPayload;
+import ru.oparin.solution.service.events.payload.*;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -216,6 +213,32 @@ public class WbApiEventService {
     ) {
         promotionEnqueue.schedulePromotionStatsAfterAdvertsIfReady(
                 cabinetId, payload, triggerSource, excludeAdvertBatchEventId);
+    }
+
+    /**
+     * Раскладывает устаревшее событие fullstats без окна запроса на куски периода.
+     */
+    @Transactional
+    public void enqueuePromotionStatsDateChunks(
+            Long cabinetId,
+            WbPromotionStatsBatchPayload payload,
+            String triggerSource,
+            Integer priority
+    ) {
+        promotionEnqueue.enqueuePromotionStatsDateChunks(cabinetId, payload, triggerSource, priority);
+    }
+
+    /**
+     * Раскладывает устаревшее событие normquery без списка пар на чанки одного HTTP-запроса.
+     */
+    @Transactional
+    public void enqueuePromotionNormQueryItemChunks(
+            Long cabinetId,
+            WbPromotionNormQueryStatsBatchPayload payload,
+            String triggerSource,
+            Integer priority
+    ) {
+        promotionEnqueue.enqueuePromotionNormQueryItemChunks(cabinetId, payload, triggerSource, priority);
     }
 
     /**

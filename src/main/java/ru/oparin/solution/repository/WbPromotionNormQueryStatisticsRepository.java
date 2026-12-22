@@ -28,6 +28,19 @@ public interface WbPromotionNormQueryStatisticsRepository
             @Param("dateTo") LocalDate dateTo
     );
 
+    /**
+     * Удаляет статистику кластеров одной пары кампания+артикул за период.
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("DELETE FROM WbPromotionNormQueryStatistics s WHERE s.campaign.advertId = :campaignId "
+            + "AND s.nmId = :nmId AND s.date BETWEEN :dateFrom AND :dateTo")
+    void deleteByCampaignAdvertIdAndNmIdAndDateBetween(
+            @Param("campaignId") Long campaignId,
+            @Param("nmId") Long nmId,
+            @Param("dateFrom") LocalDate dateFrom,
+            @Param("dateTo") LocalDate dateTo
+    );
+
     void deleteByCampaign_AdvertId(Long advertId);
 
     void deleteByCampaign_AdvertIdIn(List<Long> advertIds);

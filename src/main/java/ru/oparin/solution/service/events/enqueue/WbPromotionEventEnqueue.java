@@ -13,7 +13,9 @@ import ru.oparin.solution.service.events.WbApiEventQueueService;
 import ru.oparin.solution.service.events.WbApiEventWriter;
 import ru.oparin.solution.service.events.payload.*;
 import ru.oparin.solution.service.sync.WbPromotionCampaignSyncService;
+import ru.oparin.solution.service.sync.WbPromotionCampaignSyncService.NormQueryPair;
 import ru.oparin.solution.service.sync.WbPromotionCampaignSyncService.StatisticsSyncIdGroup;
+import ru.oparin.solution.util.WbSyncPeriods;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -173,13 +175,64 @@ public class WbPromotionEventEnqueue {
         Cabinet cabinet = writer.requireCabinetWithTokenOverlay(cabinetId);
         int statBatchSize = promotionCampaignSyncService.getStatisticsBatchSize(
                 CabinetTokenType.effective(cabinet.getTokenType()));
+        List<WbSyncPeriods.DateRange> dateChunks = WbSyncPeriods.splitInclusive(
+                payload.dateFrom(), payload.dateTo(), WbSyncPeriods.PROMOTION_STATS_REQUEST_DAYS);
         int batchIndex = 0;
         for (StatisticsSyncIdGroup group : groups) {
             int priority = statsBatchPriority(group.rank());
             for (List<Long> batch : chunk(group.advertIds(), statBatchSize)) {
-                enqueuePromotionStatsBatchEvent(cabinet, batch, batchIndex, payload, triggerSource, priority);
-                batchIndex++;
+                for (WbSyncPeriods.DateRange dateChunk : dateChunks) {
+                    enqueuePromotionStatsBatchEvent(
+                            cabinet, batch, batchIndex, payload, dateChunk, triggerSource, priority);
+                    batchIndex++;
+                }
             }
+        }
+        if (batchIndex == 0) {
+            queueService.tryFinalizeMain(cabinetId, excludeAdvertBatchEventId);
+        }
+    }
+
+    /**
+     * Раскладывает устаревшее событие fullstats без окна запроса на куски периода.
+     *
+     * @param cabinetId идентификатор кабинета
+     * @param payload полезная нагрузка исходного события
+     * @param triggerSource источник постановки
+     * @param priority приоритет исходного события
+     */
+    @Transactional
+    public void enqueuePromotionStatsDateChunks(
+            Long cabinetId,
+            WbPromotionStatsBatchPayload payload,
+            String triggerSource,
+            Integer priority
+    ) {
+        if (payload == null || payload.campaignIds() == null || payload.campaignIds().isEmpty()) {
+            return;
+        }
+        Cabinet cabinet = writer.requireCabinetWithTokenOverlay(cabinetId);
+        int eventPriority = priority != null ? priority : PRIORITY;
+        WbMainStepPayload wave = WbMainStepPayload.builder()
+                .dateFrom(payload.dateFrom())
+                .dateTo(payload.dateTo())
+                .includeStocks(payload.includeStocks())
+                .build();
+        List<WbSyncPeriods.DateRange> dateChunks = WbSyncPeriods.splitInclusive(
+                payload.dateFrom(), payload.dateTo(), WbSyncPeriods.PROMOTION_STATS_REQUEST_DAYS);
+        String dedupPrefix = promotionStatsDedupPrefix(cabinetId, payload.dateFrom(), payload.dateTo())
+                + payload.batchIndex() + ":";
+        for (WbSyncPeriods.DateRange dateChunk : dateChunks) {
+            enqueuePromotionStatsBatchEvent(
+                    cabinet,
+                    payload.campaignIds(),
+                    payload.batchIndex(),
+                    wave,
+                    dateChunk,
+                    triggerSource,
+                    eventPriority,
+                    dedupPrefix + dateChunk.from() + ":" + dateChunk.to()
+            );
         }
     }
 
@@ -250,9 +303,58 @@ public class WbPromotionEventEnqueue {
         for (StatisticsSyncIdGroup group : groups) {
             int priority = statsBatchPriority(group.rank());
             for (List<Long> batch : chunk(group.advertIds(), batchSize)) {
-                enqueuePromotionNormQueryStatsBatchEvent(cabinet, batch, batchIndex, payload, triggerSource, priority);
-                batchIndex++;
+                for (List<NormQueryPair> pairs : promotionCampaignSyncService.listNormQueryPairChunks(batch)) {
+                    enqueuePromotionNormQueryStatsBatchEvent(
+                            cabinet, batch, batchIndex, payload, pairs, triggerSource, priority);
+                    batchIndex++;
+                }
             }
+        }
+        if (batchIndex == 0) {
+            queueService.tryFinalizeMain(cabinetId, excludeStatsBatchEventId);
+        }
+    }
+
+    /**
+     * Раскладывает устаревшее событие normquery без списка пар на чанки одного HTTP-запроса.
+     *
+     * @param cabinetId идентификатор кабинета
+     * @param payload полезная нагрузка исходного события
+     * @param triggerSource источник постановки
+     * @param priority приоритет исходного события
+     */
+    @Transactional
+    public void enqueuePromotionNormQueryItemChunks(
+            Long cabinetId,
+            WbPromotionNormQueryStatsBatchPayload payload,
+            String triggerSource,
+            Integer priority
+    ) {
+        if (payload == null || payload.campaignIds() == null || payload.campaignIds().isEmpty()) {
+            return;
+        }
+        Cabinet cabinet = writer.requireCabinetWithTokenOverlay(cabinetId);
+        int eventPriority = priority != null ? priority : PRIORITY;
+        WbMainStepPayload wave = WbMainStepPayload.builder()
+                .dateFrom(payload.dateFrom())
+                .dateTo(payload.dateTo())
+                .includeStocks(payload.includeStocks())
+                .build();
+        String dedupPrefix = promotionNormQueryStatsDedupPrefix(cabinetId, payload.dateFrom(), payload.dateTo())
+                + payload.batchIndex() + ":";
+        int chunkIndex = 0;
+        for (List<NormQueryPair> pairs : promotionCampaignSyncService.listNormQueryPairChunks(payload.campaignIds())) {
+            enqueuePromotionNormQueryStatsBatchEvent(
+                    cabinet,
+                    payload.campaignIds(),
+                    payload.batchIndex(),
+                    wave,
+                    pairs,
+                    triggerSource,
+                    eventPriority,
+                    dedupPrefix + chunkIndex
+            );
+            chunkIndex++;
         }
     }
 
@@ -360,16 +462,33 @@ public class WbPromotionEventEnqueue {
             List<Long> campaignIds,
             int batchIndex,
             WbMainStepPayload payload,
+            WbSyncPeriods.DateRange dateChunk,
             String triggerSource,
             int priority
     ) {
         String dedupKey = promotionStatsDedupPrefix(cabinet.getId(), payload.dateFrom(), payload.dateTo()) + batchIndex;
+        enqueuePromotionStatsBatchEvent(
+                cabinet, campaignIds, batchIndex, payload, dateChunk, triggerSource, priority, dedupKey);
+    }
+
+    private void enqueuePromotionStatsBatchEvent(
+            Cabinet cabinet,
+            List<Long> campaignIds,
+            int batchIndex,
+            WbMainStepPayload payload,
+            WbSyncPeriods.DateRange dateChunk,
+            String triggerSource,
+            int priority,
+            String dedupKey
+    ) {
         WbPromotionStatsBatchPayload batchPayload = WbPromotionStatsBatchPayload.builder()
                 .campaignIds(campaignIds)
                 .batchIndex(batchIndex)
                 .dateFrom(payload.dateFrom())
                 .dateTo(payload.dateTo())
                 .includeStocks(payload.includeStocks())
+                .requestDateFrom(dateChunk.from())
+                .requestDateTo(dateChunk.to())
                 .build();
         writer.insertIfAbsent(
                 cabinet,
@@ -389,17 +508,33 @@ public class WbPromotionEventEnqueue {
             List<Long> campaignIds,
             int batchIndex,
             WbMainStepPayload payload,
+            List<NormQueryPair> pairs,
             String triggerSource,
             int priority
     ) {
         String dedupKey = promotionNormQueryStatsDedupPrefix(cabinet.getId(), payload.dateFrom(), payload.dateTo())
                 + batchIndex;
+        enqueuePromotionNormQueryStatsBatchEvent(
+                cabinet, campaignIds, batchIndex, payload, pairs, triggerSource, priority, dedupKey);
+    }
+
+    private void enqueuePromotionNormQueryStatsBatchEvent(
+            Cabinet cabinet,
+            List<Long> campaignIds,
+            int batchIndex,
+            WbMainStepPayload payload,
+            List<NormQueryPair> pairs,
+            String triggerSource,
+            int priority,
+            String dedupKey
+    ) {
         WbPromotionNormQueryStatsBatchPayload batchPayload = WbPromotionNormQueryStatsBatchPayload.builder()
                 .campaignIds(campaignIds)
                 .batchIndex(batchIndex)
                 .dateFrom(payload.dateFrom())
                 .dateTo(payload.dateTo())
                 .includeStocks(payload.includeStocks())
+                .items(toNormQueryItemPayloads(pairs))
                 .build();
         writer.insertIfAbsent(
                 cabinet,
@@ -412,6 +547,23 @@ public class WbPromotionEventEnqueue {
                 triggerSource,
                 null
         );
+    }
+
+    private static List<WbPromotionNormQueryItemPayload> toNormQueryItemPayloads(List<NormQueryPair> pairs) {
+        List<WbPromotionNormQueryItemPayload> items = new ArrayList<>();
+        if (pairs == null) {
+            return items;
+        }
+        for (NormQueryPair pair : pairs) {
+            if (pair == null || pair.advertId() == null || pair.nmId() == null) {
+                continue;
+            }
+            items.add(WbPromotionNormQueryItemPayload.builder()
+                    .advertId(pair.advertId())
+                    .nmId(pair.nmId())
+                    .build());
+        }
+        return items;
     }
 
     /**

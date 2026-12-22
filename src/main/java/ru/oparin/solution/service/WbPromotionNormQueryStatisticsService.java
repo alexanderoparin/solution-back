@@ -13,6 +13,7 @@ import ru.oparin.solution.model.WbPromotionCampaign;
 import ru.oparin.solution.model.WbPromotionNormQueryStatistics;
 import ru.oparin.solution.repository.WbPromotionCampaignRepository;
 import ru.oparin.solution.repository.WbPromotionNormQueryStatisticsRepository;
+import ru.oparin.solution.service.sync.WbPromotionCampaignSyncService.NormQueryPair;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -51,6 +52,43 @@ public class WbPromotionNormQueryStatisticsService {
             return;
         }
         repository.deleteByCampaignAdvertIdInAndDateBetween(campaignIds, dateFrom, dateTo);
+        saveResponseItems(response, campaignIds);
+    }
+
+    /**
+     * Удаляет данные за период только по парам одного запроса и сохраняет ответ WB.
+     * Соседние чанки тех же кампаний не затрагиваются.
+     *
+     * @param response ответ WB
+     * @param pairs пары advertId/nmId запроса
+     * @param dateFrom начало периода
+     * @param dateTo конец периода
+     */
+    @Transactional
+    public void replaceStatisticsForItems(
+            WbNormQueryStatsResponse response,
+            List<NormQueryPair> pairs,
+            LocalDate dateFrom,
+            LocalDate dateTo
+    ) {
+        if (pairs == null || pairs.isEmpty()) {
+            return;
+        }
+        List<Long> campaignIds = new ArrayList<>();
+        for (NormQueryPair pair : pairs) {
+            if (pair == null || pair.advertId() == null || pair.nmId() == null) {
+                continue;
+            }
+            repository.deleteByCampaignAdvertIdAndNmIdAndDateBetween(
+                    pair.advertId(), pair.nmId(), dateFrom, dateTo);
+            if (!campaignIds.contains(pair.advertId())) {
+                campaignIds.add(pair.advertId());
+            }
+        }
+        saveResponseItems(response, campaignIds);
+    }
+
+    private void saveResponseItems(WbNormQueryStatsResponse response, List<Long> campaignIds) {
         if (response == null || response.getItems() == null || response.getItems().isEmpty()) {
             log.info("Ответ normquery stats пуст для кампаний {}", campaignIds);
             return;
