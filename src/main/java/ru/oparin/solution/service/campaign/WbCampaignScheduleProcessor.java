@@ -158,12 +158,20 @@ public class WbCampaignScheduleProcessor {
         }
     }
 
+    /**
+     * Начинает сессию слота и сразу сохраняет её.
+     * Автопополнение читает состояние в отдельной транзакции, поэтому сброс
+     * {@code slotTopUpsRub} должен попасть в БД до deposit.
+     */
     private void onSlotEnter(WbCampaignManagementState state, WbCampaignScheduleSlot slot, Cabinet cabinet) {
         startBudgetGuard.resetForNewSlot(state);
         budgetTrailService.clearTrail(state);
         budgetPollCoordinator.grantMandatoryPoll(cabinet.getId(), state.getCampaignId());
         budgetFetchService.fetchBudgetForSlotEnter(cabinet, state.getCampaignId(), state)
-                .ifPresent(fetched -> SlotBudgetSpendUtils.beginSlotSession(state, slot.getId(), fetched));
+                .ifPresent(fetched -> {
+                    SlotBudgetSpendUtils.beginSlotSession(state, slot.getId(), fetched);
+                    stateRepository.save(state);
+                });
     }
 
     private void onSlotLeave(WbCampaignManagementState state) {

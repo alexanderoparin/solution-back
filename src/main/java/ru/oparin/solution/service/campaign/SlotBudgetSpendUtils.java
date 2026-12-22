@@ -58,7 +58,15 @@ public final class SlotBudgetSpendUtils {
         state.setBudgetAtSlotStart(budgetAtStart);
     }
 
+    /**
+     * Учитывает пополнение только в уже начатой сессии слота.
+     * Вне сессии сумма не копится: иначе следующее {@link #beginSlotSession} может не успеть
+     * сбросить её до автопополнения в отдельной транзакции.
+     */
     public static void addSlotTopUp(WbCampaignManagementState state, int amountRub) {
+        if (state.getBudgetAtSlotStart() == null || amountRub <= 0) {
+            return;
+        }
         state.setSlotTopUpsRub(state.getSlotTopUpsRub() + amountRub);
     }
 }

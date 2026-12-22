@@ -445,8 +445,11 @@ public class WbCampaignManageService {
                 .orElseThrow(() -> new IllegalArgumentException("Кабинет не найден"));
         WbCampaignManagementState state = getOrCreateState(advertId, cabinetId);
         state.setManualStopped(true);
+        // Базу сессии сбрасываем, флаг исчерпания оставляем: иначе выкл/вкл расписания
+        // обходило бы уже достигнутый лимит текущего слота.
         state.setActiveSlotId(null);
         state.setBudgetAtSlotStart(null);
+        state.setSlotTopUpsRub(0);
         stateRepository.save(state);
         changeLogService.log(advertId, cabinetId, user, "Расписание выключено");
 
