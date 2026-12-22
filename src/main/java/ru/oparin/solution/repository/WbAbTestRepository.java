@@ -21,6 +21,12 @@ public interface WbAbTestRepository extends JpaRepository<WbAbTest, Long> {
 
     List<WbAbTest> findByStatus(WbAbTestStatus status);
 
+    /**
+     * Тесты в статусе с заданным признаком провала старта.
+     * Для архивации фото: {@code DISABLED} и {@code failedAtStart = false}.
+     */
+    List<WbAbTest> findByStatusAndFailedAtStart(WbAbTestStatus status, Boolean failedAtStart);
+
     List<WbAbTest> findByStatusIn(Collection<WbAbTestStatus> statuses);
 
     boolean existsByCabinetIdAndNmIdAndStatus(Long cabinetId, Long nmId, WbAbTestStatus status);

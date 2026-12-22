@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import ru.oparin.solution.repository.WbAbTestVariantRepository;
 import ru.oparin.solution.repository.WbArticleNoteFileRepository;
 import ru.oparin.solution.repository.WbCampaignNoteFileRepository;
+import ru.oparin.solution.service.abtest.WbAbTestService;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -39,6 +40,8 @@ public class UploadsCleanupService {
     /**
      * Удаляет с диска файлы из каталога загрузок, которых нет в {@code wb_article_note_files},
      * {@code campaign_note_files} и вариантах А/Б-тестов.
+     * Для А/Б сохраняются и оригинал, и JPEG-превью {@code *.ui2.jpg}: у завершённого теста
+     * оригинал может быть уже удалён.
      *
      * @return число удалённых файлов и суммарный освобождённый объём
      */
@@ -90,9 +93,22 @@ public class UploadsCleanupService {
         }
         Path uploadsRoot = Paths.get(uploadsDirectory).toAbsolutePath().normalize();
         for (String fileName : abTestVariantRepository.findAllStoredFileNames()) {
-            if (fileName != null && !fileName.isBlank()) {
-                referencedPaths.add(uploadsRoot.resolve(fileName).normalize().toString());
+            if (fileName == null || fileName.isBlank()) {
+                continue;
             }
+            if (fileName.contains("..") || fileName.contains("/") || fileName.contains("\\")) {
+                log.warn("Пропущено небезопасное имя файла А/Б при очистке загрузок: {}", fileName);
+                continue;
+            }
+            Path original = uploadsRoot.resolve(fileName).normalize();
+            if (!original.startsWith(uploadsRoot)) {
+                log.warn("Пропущен путь А/Б вне каталога загрузок: {}", fileName);
+                continue;
+            }
+            referencedPaths.add(original.toString());
+            referencedPaths.add(original.resolveSibling(
+                    original.getFileName().toString() + WbAbTestService.UI_PREVIEW_FILE_SUFFIX
+            ).toString());
         }
         return referencedPaths;
     }

@@ -133,6 +133,8 @@ app:
   ab-test:
     min-views-per-variant: 1000
     leader-relative-lift: 0.10
+    # После завершения теста оставляем JPEG-превью и удаляем оригинал. Не трогает тесты с failedAtStart.
+    compact-finished-uploads: ${APP_AB_TEST_COMPACT_FINISHED_UPLOADS:true}
 
 subscription:
   billing-enabled: false  # true — глобальная оплата сайта; false — сайт бесплатен

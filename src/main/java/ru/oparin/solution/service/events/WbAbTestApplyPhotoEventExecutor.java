@@ -7,6 +7,7 @@ import org.springframework.web.client.RestClientException;
 import ru.oparin.solution.exception.WbApiUnauthorizedScopeException;
 import ru.oparin.solution.exception.WbRateLimitDeferException;
 import ru.oparin.solution.model.WbApiEvent;
+import ru.oparin.solution.service.abtest.WbAbTestPhotoArchiveService;
 import ru.oparin.solution.service.abtest.WbAbTestService;
 import ru.oparin.solution.service.events.payload.WbAbTestApplyPhotoPayload;
 
@@ -20,6 +21,7 @@ public class WbAbTestApplyPhotoEventExecutor implements WbApiEventExecutor {
 
     private final WbApiEventService eventService;
     private final WbAbTestService abTestService;
+    private final WbAbTestPhotoArchiveService photoArchiveService;
 
     @Override
     public WbApiEventExecutionResult execute(WbApiEvent event) {
@@ -34,6 +36,7 @@ public class WbAbTestApplyPhotoEventExecutor implements WbApiEventExecutor {
                     payload.reason(),
                     payload.finishAfterApply()
             );
+            compactFinishedPhotosIfNeeded(payload);
             return WbApiEventExecutionResult.completedSuccessfully();
         } catch (WbRateLimitDeferException e) {
             return WbEventExecutionErrors.fromDeferException(e);
@@ -62,6 +65,25 @@ public class WbAbTestApplyPhotoEventExecutor implements WbApiEventExecutor {
             }
             abTestService.markWbError(payload.abTestId(), e.getMessage());
             return WbEventExecutionErrors.wrapDeferOrRetryable(e);
+        }
+    }
+
+    /**
+     * После успешного финиша оригинал больше не нужен: фото уже ушло на WB, тест нельзя перезапустить.
+     * Ошибка архивации не откатывает завершение теста — догонит планировщик.
+     */
+    private void compactFinishedPhotosIfNeeded(WbAbTestApplyPhotoPayload payload) {
+        if (!payload.finishAfterApply()) {
+            return;
+        }
+        try {
+            photoArchiveService.compactFinishedTest(payload.abTestId());
+        } catch (Exception e) {
+            log.warn(
+                    "Не удалось архивировать фото завершённого А/Б-теста {}: {}",
+                    payload.abTestId(),
+                    e.getMessage()
+            );
         }
     }
 }

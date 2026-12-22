@@ -66,6 +66,10 @@ public class WbAbTestService {
     private static final int UI_PREVIEW_MAX_SIDE = 720;
     /** Качество JPEG UI-превью (0..1). */
     private static final float UI_PREVIEW_JPEG_QUALITY = 0.82f;
+    /** Суффикс JPEG-превью рядом с оригиналом варианта. */
+    public static final String UI_PREVIEW_FILE_SUFFIX = ".ui2.jpg";
+    /** Устаревший суффикс превью до учёта EXIF Orientation. */
+    public static final String UI_PREVIEW_LEGACY_FILE_SUFFIX = ".ui.jpg";
 
     /**
      * Сообщение для UI: токен без права записи в Content (типичный 401 на media/file).
@@ -463,8 +467,8 @@ public class WbAbTestService {
                 return;
             }
             Files.deleteIfExists(original);
-            Files.deleteIfExists(original.resolveSibling(original.getFileName().toString() + ".ui2.jpg"));
-            Files.deleteIfExists(original.resolveSibling(original.getFileName().toString() + ".ui.jpg"));
+            Files.deleteIfExists(uiPreviewPath(original));
+            Files.deleteIfExists(original.resolveSibling(original.getFileName().toString() + UI_PREVIEW_LEGACY_FILE_SUFFIX));
         } catch (IOException e) {
             log.warn("Не удалось удалить файлы варианта {}: {}", storedFileName, e.getMessage());
         }
@@ -1381,21 +1385,54 @@ public class WbAbTestService {
     }
 
     /**
-     * Путь к локальному файлу варианта в uploads (для отдачи превью в UI).
+     * Имя локального файла варианта. Короткая TX: само чтение диска делается снаружи.
      */
     @Transactional(readOnly = true)
-    public Path resolveVariantImagePath(Long cabinetId, Long testId, Long variantId) {
+    public String resolveVariantStoredFileName(Long cabinetId, Long testId, Long variantId) {
         requireTest(cabinetId, testId);
         WbAbTestVariant variant = abTestVariantRepository.findByIdAndAbTestId(variantId, testId)
                 .orElseThrow(() -> new IllegalArgumentException("Вариант не найден"));
         if (variant.getStoredFileName() == null || variant.getStoredFileName().isBlank()) {
             throw new IllegalArgumentException("У варианта нет локального файла");
         }
-        Path path = Paths.get(uploadsDirectory).resolve(variant.getStoredFileName()).normalize();
-        Path uploadsRoot = Paths.get(uploadsDirectory).toAbsolutePath().normalize();
-        if (!path.toAbsolutePath().normalize().startsWith(uploadsRoot)) {
+        return variant.getStoredFileName();
+    }
+
+    /**
+     * Безопасный путь оригинала варианта внутри каталога загрузок.
+     * Файл на диске может уже отсутствовать: у завершённого теста остаётся только превью.
+     */
+    public Path resolveStoredUploadPath(String storedFileName) {
+        if (storedFileName == null || storedFileName.isBlank()) {
+            throw new IllegalArgumentException("Пустое имя файла варианта");
+        }
+        if (storedFileName.contains("..")
+                || storedFileName.contains("/")
+                || storedFileName.contains("\\")) {
             throw new IllegalArgumentException("Некорректный путь файла варианта");
         }
+        Path uploadsRoot = Paths.get(uploadsDirectory).toAbsolutePath().normalize();
+        Path path = uploadsRoot.resolve(storedFileName).normalize();
+        if (!path.startsWith(uploadsRoot) || path.getParent() == null || !path.getParent().equals(uploadsRoot)) {
+            throw new IllegalArgumentException("Некорректный путь файла варианта");
+        }
+        return path;
+    }
+
+    /**
+     * Путь JPEG-превью рядом с оригиналом варианта.
+     */
+    public Path uiPreviewPath(Path original) {
+        return original.resolveSibling(original.getFileName().toString() + UI_PREVIEW_FILE_SUFFIX);
+    }
+
+    /**
+     * Путь к локальному оригиналу варианта в uploads.
+     */
+    @Transactional(readOnly = true)
+    public Path resolveVariantImagePath(Long cabinetId, Long testId, Long variantId) {
+        String storedFileName = resolveVariantStoredFileName(cabinetId, testId, variantId);
+        Path path = resolveStoredUploadPath(storedFileName);
         if (!Files.isRegularFile(path)) {
             throw new IllegalArgumentException("Файл варианта не найден на диске");
         }
@@ -1406,19 +1443,39 @@ public class WbAbTestService {
      * Лёгкое JPEG-превью для UI (кэш рядом с оригиналом).
      * Поиск файла в БД — короткая TX; ImageIO/сжатие — вне транзакции (иначе при списке А/Б
      * десятки запросов держат Hikari на время декода больших фото и сайт зависает).
+     * Если оригинал уже удалён у завершённого теста, отдаём сохранённое превью.
      */
     public Path resolveVariantUiPreviewPath(Long cabinetId, Long testId, Long variantId) {
-        Path original = self.resolveVariantImagePath(cabinetId, testId, variantId);
-        return ensureUiPreviewJpeg(original);
+        String storedFileName = self.resolveVariantStoredFileName(cabinetId, testId, variantId);
+        Path original = resolveStoredUploadPath(storedFileName);
+        if (Files.isRegularFile(original)) {
+            return ensureUiPreviewJpeg(original);
+        }
+        Path preview = uiPreviewPath(original);
+        try {
+            if (Files.isRegularFile(preview) && Files.size(preview) > 0) {
+                return preview;
+            }
+        } catch (IOException e) {
+            log.warn("Не удалось прочитать UI-превью {}: {}", preview.getFileName(), e.getMessage());
+        }
+        throw new IllegalArgumentException("Файл варианта не найден на диске");
     }
 
     /**
      * Возвращает кэш UI-превью или строит его; без обращения к БД.
+     * Если оригинала нет, а превью есть — возвращает превью.
      */
     public Path ensureUiPreviewJpeg(Path original) {
         // .ui2.jpg — новый кэш с учётом EXIF Orientation (старые .ui.jpg могли быть «на боку»).
-        Path preview = original.resolveSibling(original.getFileName().toString() + ".ui2.jpg");
+        Path preview = uiPreviewPath(original);
         try {
+            if (!Files.isRegularFile(original)) {
+                if (Files.isRegularFile(preview) && Files.size(preview) > 0) {
+                    return preview;
+                }
+                return original;
+            }
             if (Files.isRegularFile(preview)
                     && Files.getLastModifiedTime(preview).compareTo(Files.getLastModifiedTime(original)) >= 0
                     && Files.size(preview) > 0) {
